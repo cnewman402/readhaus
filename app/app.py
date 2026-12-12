@@ -62,6 +62,7 @@ SETTINGS = {
     "apple.covers": ("APPLE_COVERS", "true", False),
     "apple.details": ("APPLE_DETAILS", "true", False),
     "apple.country": ("APPLE_COUNTRY", "us", False),
+    "apple.genres": ("APPLE_GENRES", "9032,9003,9020,9031,9008,9010,9015,9002", False),
     "sab.url": ("SABNZBD_URL", "", False),
     "sab.api_key": ("SABNZBD_API_KEY", "", True),
     "smtp.host": ("SMTP_HOST", "", False),
@@ -1048,6 +1049,146 @@ async def apple_top10() -> list:
     return [dict(i, rank=n + 1) for n, i in enumerate(out[:10])]
 
 
+# ---------------------------------------------------------------- Apple Books genre charts (Genres tab)
+APPLE_GENRES = {
+    9032: "Mysteries & Thrillers", 9003: "Romance", 9020: "Sci-Fi & Fantasy", 9031: "Fiction & Literature",
+    9008: "Biographies & Memoirs", 9010: "Children & Teens", 9015: "History", 9002: "Nonfiction",
+    9026: "Comics & Graphic Novels", 9009: "Business & Personal Finance", 9025: "Health, Mind & Body",
+    9018: "Religion & Spirituality", 9019: "Science & Nature", 9028: "Cookbooks, Food & Wine", 9030: "Parenting",
+    9012: "Humor", 9004: "Travel & Adventure", 9034: "Politics & Current Events", 9007: "Arts & Entertainment",
+    9024: "Lifestyle & Home", 9027: "Computers & Internet", 9029: "Professional & Technical", 9033: "Reference",
+    10120: "Social Science", 10085: "Mathematics",
+}
+_genres: dict = {}
+_genres_lock = asyncio.Lock()
+GENRES_FILE = DATA / "genres.json"
+
+
+def _strip_html(t: str) -> str:
+    t = _re.sub(r"<br\s*/?>|</p>", "\n", t or "")
+    return _html.unescape(_re.sub(r"<[^>]+>", "", t)).strip()
+
+
+async def apple_genre_chart(gid: int) -> list:
+    cc = get("apple.country") or "us"
+    async with httpx.AsyncClient(timeout=25, follow_redirects=True) as c:
+        r = await c.get(f"https://itunes.apple.com/{cc}/rss/toppaidebooks/limit=24/genre={gid}/json")
+    entries = (r.json().get("feed") or {}).get("entry") or [] if r.status_code == 200 else []
+    entries = entries if isinstance(entries, list) else [entries]
+    out = []
+    for n, e in enumerate(entries):
+        try:
+            fid = f"apple:{e['id']['attributes']['im:id']}"
+            imgs = e.get("im:image") or []
+            names = [x.strip() for x in _re.split(r"\s*&\s*|,\s*", (e.get("im:artist") or {}).get("label", "")) if x.strip()]
+            item = {"foreignId": fid, "title": _clean_chart_title((e.get("im:name") or {}).get("label", "")),
+                    "author": names[0] if names else "", "authors": names,
+                    "year": ((e.get("im:releaseDate") or {}).get("label") or "")[:4],
+                    "image": _apple_art(imgs[-1]["label"]) if imgs else "", "authorForeignId": "", "state": "get",
+                    "rank": n + 1 if n < 10 else None}
+        except (KeyError, TypeError, IndexError):
+            continue
+        _meta[fid] = dict(item, description=_strip_html((e.get("summary") or {}).get("label", "")))
+        out.append(item)
+    return out
+
+
+def _load_genres():
+    try:
+        saved = json.loads(GENRES_FILE.read_text())
+        _genres.update(t=float(saved.get("t", 0)), data=saved.get("data") or {})
+        for books in _genres["data"].values():
+            for b in books:
+                _meta.setdefault(b["foreignId"], b)
+    except (OSError, ValueError):
+        pass
+
+
+def genre_ids() -> list:
+    ids_ = []
+    for x in (get("apple.genres") or "").split(","):
+        try:
+            if int(x) in APPLE_GENRES:
+                ids_.append(int(x))
+        except ValueError:
+            pass
+    return ids_
+
+
+async def refresh_genres():
+    if _genres_lock.locked():
+        return
+    async with _genres_lock:
+        data = dict(_genres.get("data") or {})
+        ok = 0
+        for gid in genre_ids():
+            try:
+                books = await apple_genre_chart(gid)
+            except (httpx.HTTPError, ValueError):
+                books = []
+            if books:
+                data[str(gid)] = books           # a failed genre keeps its last good list
+                ok += 1
+            await asyncio.sleep(1)               # be gentle with Apple
+        _genres.update(t=time.time() - (0 if ok else 5.5 * 3600), data=data)
+        try:
+            GENRES_FILE.write_text(json.dumps({"t": _genres["t"], "data": data}))
+        except OSError:
+            pass
+
+
+@app.get("/api/genres")
+async def genres(req: Request):
+    current(req)
+    wanted = genre_ids()
+    have = _genres.get("data") or {}
+    if any(str(g) not in have for g in wanted) and not _genres_lock.locked():
+        if not have:
+            await refresh_genres()               # first visit ever: wait for it once
+            have = _genres.get("data") or {}
+        else:
+            asyncio.create_task(refresh_genres())
+    elif _genres.get("t", 0) < time.time() - 6 * 3600 and not _genres_lock.locked():
+        asyncio.create_task(refresh_genres())
+    out = [{"id": g, "title": APPLE_GENRES[g], "source": "apple", "note": "Top paid on Apple Books",
+            "books": apple_covers([dict(b) for b in have.get(str(g), [])])} for g in wanted]
+    return {"genres": [x for x in out if x["books"]], "loading": any(not x["books"] for x in out)}
+
+
+@app.get("/api/genres/all")
+async def genres_all(req: Request):
+    admin(req)
+    return [{"id": k, "name": v} for k, v in APPLE_GENRES.items()]
+
+
+async def hc_find(title: str, names: list) -> dict | None:
+    """Match a book to Hardcover by title + any author (cached). Returns a slim book or None."""
+    if not title:
+        return None
+    mk = f"chart|{_apple_key(title, names[0] if names else '')}"
+    with _apple_db() as c:
+        c.execute("create table if not exists hc_match(key text primary key, data text, checked real)")
+        m = c.execute("select * from hc_match where key=?", (mk,)).fetchone()
+    if m and m["checked"] > time.time() - (30 if m["data"] else 3) * 86400:
+        return json.loads(m["data"]) if m["data"] else None
+    if not hc_ok():
+        return None
+    qq = f"{title.split(':')[0]} {names[0] if names else ''}".replace('"', " ").replace("\\", " ")
+    d = await hc_safe(f'query {{ search(query: "{qq}", query_type: "Book", per_page: 5, page: 1) {{ results }} }}')
+    if d is None:
+        return None
+    hits = [h["document"] for h in ((((d or {}).get("search") or {}).get("results") or {}).get("hits") or [])]
+    lasts = [n.lower().split(" ")[-1] for n in names] or [""]
+    h = next((h for h in hits if h.get("slug") and _norm(h.get("title", "")) == _norm(title)
+              and any(ln in (n or "").lower() for n in h.get("author_names") or [] for ln in lasts)), None)
+    item = {"foreignId": f"hc:{h['slug']}", "title": h.get("title") or title,
+            "author": (h.get("author_names") or names or [""])[0], "year": str(h.get("release_year") or ""),
+            "authorForeignId": ""} if h else None
+    with _apple_db() as c:
+        c.execute("insert or replace into hc_match values (?,?,?)", (mk, json.dumps(item) if item else "", time.time()))
+    return item
+
+
 DISCOVER_FILE = DATA / "discover.json"
 _discover_lock = asyncio.Lock()
 
@@ -1373,6 +1514,18 @@ async def library(req: Request):
 async def book_detail(req: Request, foreignId: str = "", id: int = 0):
     current(req)
     out = await _book_detail(foreignId, id)
+    if foreignId.startswith("apple:") and not id and out.get("title"):
+        m = _meta.get(foreignId) or {}
+        hcb = await hc_find(out["title"], m.get("authors") or [out.get("author", "")])
+        if hcb:        # the same book on Hardcover: add series, pages, rating and genres
+            h = await _book_detail(hcb["foreignId"], 0)
+            for k in ("series", "pages", "rating", "ratings", "genres", "year"):
+                if h.get(k) and not out.get(k):
+                    out[k] = h[k]
+            if len(h.get("description") or "") > len(out.get("description") or ""):
+                out["description"] = h["description"]
+            if h.get("id"):
+                out.update(id=h["id"], authorId=h.get("authorId"), state=h["state"], progress=h["progress"])
     if out.get("title") and (flag("apple.covers") or flag("apple.details")):
         row = apple_cached(out["title"], out.get("author", ""), queue=False)
         if row is None:
@@ -1520,10 +1673,15 @@ async def get_by_foreign(req: Request):
             except (httpx.HTTPError, ValueError):
                 pass
         match = await bindery_match(m.get("title", ""), m.get("author", "")) if m else None
-        if not match:
-            raise HTTPException(404, "Couldn't match that book in Bindery's catalogue. Try searching for it by title.")
-        bid = match.get("libraryBookId")
-        fid = match.get("foreignBookId")
+        if match:
+            bid = match.get("libraryBookId")
+            fid = match.get("foreignBookId")
+        else:
+            hcb = await hc_find(m.get("title", ""), m.get("authors") or [m.get("author", "")]) if m else None
+            if not hcb:
+                raise HTTPException(404, "Couldn't match that book in Bindery's catalogue. Try searching for it by title.")
+            fid = hcb["foreignId"]
+            b.setdefault("title", hcb["title"]); b.setdefault("author", hcb["author"])
     if not bid:
         bid = await find_in_library(fid, b.get("title", ""), b.get("author", ""))
     if not bid:
@@ -1679,6 +1837,7 @@ async def _start_guard():
     asyncio.create_task(_guard_loop())
     asyncio.create_task(_apple_worker())
     _load_discover_cache()
+    _load_genres()
     if _cache.get("t", 0) < time.time() - 6 * 3600:
         asyncio.create_task(_warm_discover())
 
@@ -1784,6 +1943,7 @@ async def save_settings(req: Request):
         put(k, str(v).strip() if not isinstance(v, bool) else ("true" if v else "false"))
     _ids.clear()
     _cache["t"] = 0          # settings changed: refresh Discover in the background on the next visit
+    _genres["t"] = 0
     _oidc_conf.clear()
     _nyt.clear()
     _hc_down.clear()
