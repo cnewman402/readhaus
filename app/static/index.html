@@ -227,7 +227,7 @@ button.cover:hover { transform: translateY(-3px); box-shadow: 0 2px 2px rgba(15,
   filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
 .badge .icon { width: 14px; height: 14px; stroke-width: 2.6; }
 .badge.ready { background: var(--ok); } .badge.downloading { background: var(--busy); } .badge.looking { background: var(--wait); }
-.progress { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--busy) 18%, transparent); overflow: hidden; }
+.progress { height: 5px; border-radius: 4px; background: color-mix(in srgb, var(--busy) 18%, transparent); overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--busy); border-radius: inherit; transition: width .6s var(--ease); }
 .card { display: flex; flex-direction: column; min-width: 0; }
 .card .progress { margin-top: var(--s2); }
@@ -997,6 +997,32 @@ function poll(fn, ms) {
 }
 function stopPolling() { clearTimeout(S.timer); S.timer = null; }
 
+/* ---------- live card updates (Discover, Genres, search) ---------- */
+const LIVE_STATES = ["downloading", "looking"];
+function startLive(ms = 4000) { if (["discover", "genres", "search"].includes(S.view)) poll(liveTick, ms); }
+async function liveTick() {
+  const keys = [...new Set($$("#main [data-card]").map((el) => el.dataset.card))];
+  const watching = keys.filter((k) => LIVE_STATES.includes((S.books.get(k) || {}).state));
+  if (!watching.length) return;                       // nothing in progress on this page: stop
+  let d;
+  try { d = await api("GET", "/api/live"); } catch { startLive(15000); return; }
+  const byFid = new Map(), byId = new Map();
+  for (const x of d.books || []) { byFid.set(x.foreignId, x); byId.set(String(x.id), x); }
+  let downloading = false;
+  for (const k of watching) {
+    const b = S.books.get(k);
+    const st = byFid.get(b.foreignId) || (b.id != null ? byId.get(String(b.id)) : null);
+    if (st && (st.state !== b.state || st.progress !== b.progress)) {
+      const wasReady = b.state !== "ready" && st.state === "ready";
+      Object.assign(b, { state: st.state, progress: st.progress, id: st.id, libraryId: st.id });
+      refreshCards(k);
+      if (wasReady) toast(`“${b.title}” is ready to read.`);
+    }
+    if ((st || b).state === "downloading") downloading = true;
+  }
+  startLive(downloading ? 4000 : 30000);
+}
+
 /* ---------- router ---------- */
 const main = () => $("#main");
 function parseHash() {
@@ -1065,6 +1091,7 @@ async function viewGenres() {
           `<button class="btn btn-quiet" data-action="retry">${icon("refresh")}Refresh</button>`)}</div>`);
     if (d.loading && list.length) setTimeout(() => { if (token === S.token && S.view === "genres") route({ keepScroll: true }); }, 8000);
     updateScrollButtons();
+    startLive();
   } catch (e) {
     if (token === S.token && e.status !== 401) main().innerHTML = errorState(e);
   } finally { main().removeAttribute("aria-busy"); }
@@ -1121,6 +1148,7 @@ async function viewDiscover() {
     main().innerHTML = hero + (sections.length ? parts.join("") : `<div class="section">${emptyState("Nothing to show yet", "Discover lists couldn't be built right now. Try searching for a title or author above.")}</div>`);
     renderFeatureCta();
     updateScrollButtons();
+    startLive();
   } catch (e) {
     if (token === S.token && e.status !== 401) main().innerHTML = errorState(e);
   } finally { main().removeAttribute("aria-busy"); }
@@ -1160,6 +1188,7 @@ async function viewSearch(q) {
         <p class="page-sub">${num(books.length)} book${books.length === 1 ? "" : "s"}${authors.length ? ` and ${num(authors.length)} author${authors.length === 1 ? "" : "s"}` : ""}</p></div></div>
       ${authors.length ? `<section aria-labelledby="sr-au"><h2 class="section-title display" id="sr-au" style="margin-bottom:16px">Authors</h2><div class="people">${authors.map(personButton).join("")}</div></section>` : ""}
       ${books.length ? `<section class="${authors.length ? "section" : ""}" aria-labelledby="sr-bk"><h2 class="section-title display" id="sr-bk" style="margin-bottom:16px">Books</h2><div class="grid">${books.map(card).join("")}</div></section>` : ""}`;
+    startLive();
   } catch (e) { if (token === S.token && e.status !== 401) main().innerHTML = errorState(e); }
 }
 let searchDebounce;
@@ -1455,6 +1484,7 @@ async function getBook(k, btn) {
     refreshCards(k);
     if (DETAIL.key === k) renderDetailActions();
     if (S.view === "books" || S.view === "author") route({ keepScroll: true });
+    else startLive(3000);
   } catch (e) {
     if (e.status !== 401) toast(e.message, "err");
     if (btn && btn.isConnected) { btn.removeAttribute("aria-busy"); btn.disabled = false; }
@@ -1871,7 +1901,7 @@ const ADM_RENDER = {
         <div class="notice${days <= 30 ? " warn" : ""}">${icon("clock")}<span>Tokens expire every January 1 — next: <strong>${esc(when)}</strong> (${esc(plural(days, "day"))}). After that, make a new one and paste it here.</span></div>
         ${testRow("hardcover", "Test Hardcover")}</div>
         <div class="pcard" role="group" aria-labelledby="nyt-h"><h3 id="nyt-h" class="pcard-title">NYT Best Sellers <span class="opt">(optional)</span></h3>
-          <p class="help-text">Without a key, Discover opens with a ranked <strong>Top 10</strong> shelf - the most-read books this week. If you already have an NYT Books API key, paste it here to show the weekly NYT Fiction and Nonfiction lists instead.</p>
+          <p class="help-text">Only needed if you already have an NYT Books API key: it shows the weekly NYT Fiction and Nonfiction lists instead of the Apple Books Top 10.</p>
           <div class="notice">${icon("info")}<span>The New York Times now only accepts developer sign-ups from invited email addresses, so most people can skip this.</span></div>
           ${fSecret("nyt.api_key", "NYT API key", { placeholder: "Paste the key" })}
           ${testRow("nyt", "Test NYT")}</div>
