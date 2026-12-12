@@ -197,7 +197,7 @@ Readhaus is a website that works well on phones. Use **Add to Home Screen** for 
 ## Security & privacy
 
 **Is it safe to put on the internet?**
-Yes, with HTTPS. Put it behind a reverse proxy with a certificate and set `COOKIE_SECURE=true`. Passwords are
+Yes, with HTTPS. Put it behind a reverse proxy with a certificate. Readhaus secures sign-in cookies automatically over HTTPS, and **Admin settings → Sign-in** shows a green *Secure connection* note when it's working. Passwords are
 hashed (PBKDF2), sign-in is rate-limited, and the first-run screen only works from your LAN. Keep everything
 else (Bindery, Prowlarr, the download client) private.
 
@@ -262,4 +262,4 @@ Bindery and your books aren't affected.
 | Plex "not allowed" | Server not shared with that person | Share a library, or add them to Allowed |
 | SSO user isn't admin | No `groups` claim | Add a groups mapper/claim in your provider |
 | "Too many attempts" | 8 failed sign-ins in 10 min | Wait 10 minutes |
-| Can't stay signed in at `http://IP:8090` | `COOKIE_SECURE=true` only works over HTTPS | Use the HTTPS address, or set it back to `false` for LAN-only use |
+| Can't stay signed in at `http://IP:8090` | `COOKIE_SECURE=true` was forced | Remove it (the default `auto` handles HTTP and HTTPS) |

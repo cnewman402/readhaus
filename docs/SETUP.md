@@ -266,9 +266,9 @@ download client private.
 2. **Reverse proxy:** forward it to `http://<readhaus-host>:8090`. Any of these work:
    Nginx Proxy Manager, Caddy, Traefik or Cloudflare Tunnel. No special settings or websockets are needed.
 3. **HTTPS:** get a certificate (Let's Encrypt in your proxy, or Cloudflare).
-4. In `.env`, set `PUBLIC_URL=https://books.example.com` and `COOKIE_SECURE=true`.
-5. Apply it: `docker compose up -d`.
-6. **Wait** about 10 seconds, then open `https://books.example.com` and sign in.
+4. Open `https://books.example.com`, sign in, and go to **Admin settings → Sign-in**. Under **Public address**, press
+   **Use this address**, then **Save changes**. The green **Secure connection (HTTPS)** note confirms it worked.
+   Sign-in cookies are secured automatically. There's nothing else to set.
 
 | Proxy | Minimal config |
 |---|---|
