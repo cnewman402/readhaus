@@ -1,0 +1,7 @@
+.env
+readhaus-data/
+bindery-config/
+__pycache__/
+*.pyc
+shots/
+mock/__pycache__/
