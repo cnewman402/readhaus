@@ -1072,7 +1072,7 @@ async function viewDiscover() {
           <div class="feature-cta" id="feature-cta"></div>
         </div></div>` : ""}
     </section>`;
-    const sectionNote = (s) => s.note || ({ hardcover: "From Hardcover", openlibrary: "From Open Library", nyt: "From The New York Times" }[s.source] || "");
+    const sectionNote = (s) => s.note || ({ hardcover: "From Hardcover", openlibrary: "From Open Library", nyt: "From The New York Times", apple: "From Apple Books" }[s.source] || "");
     const shelf = (s, i) => `<section class="section" aria-labelledby="sh-${i}">
       <div class="section-head"><div><h2 class="section-title display" id="sh-${i}">${esc(s.title)}</h2>${sectionNote(s) ? `<p class="section-sub">${esc(sectionNote(s))}</p>` : ""}</div>
         <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} left">${icon("left")}</button>
@@ -1846,6 +1846,12 @@ const ADM_RENDER = {
           ${testRow("nyt", "Test NYT")}</div>
         <div class="pcard" role="group" aria-labelledby="${fid("metadata.fallback")}-l">${fToggle("metadata.fallback", "Backup source: Open Library",
           "If the Hardcover token is missing or expires, Discover, search and book details automatically use Open Library (openlibrary.org, no key needed). Open Library has less data on brand-new books.")}</div>
+        <div class="pcard" role="group" aria-labelledby="apple-h"><h3 id="apple-h" class="pcard-title">Apple Books <span class="opt">(free, no key)</span></h3>
+          <p class="help-text">Extra book information from Apple's public book catalogue. Results are saved, so pages never wait on Apple.</p>
+          ${fToggle("apple.charts", "Top 10 from Apple Books", "Discover's Top 10 uses Apple Books' Top Paid chart. Falls back to Hardcover's most-read books if Apple can't be reached.")}
+          ${fToggle("apple.covers", "Apple Books covers", "Use the publisher's high-resolution e-book cover when Apple has the book. Other books keep their Hardcover cover.")}
+          ${fToggle("apple.details", "Fill gaps from Apple Books", "When Hardcover has no rating, a very short synopsis or no genres, show Apple's instead.")}
+          ${fSelect("apple.country", "Store country", [["us", "United States"], ["gb", "United Kingdom"], ["ca", "Canada"], ["au", "Australia"], ["ie", "Ireland"], ["nz", "New Zealand"]])}</div>
       </div>
       ${saveBar()}</form>`;
   },
