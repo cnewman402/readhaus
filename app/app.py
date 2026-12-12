@@ -627,7 +627,8 @@ def img(url: str) -> str:
 
 def slim_book(b: dict, queue: dict) -> dict:
     q = queue.get(b["id"])
-    if b.get("status") == "imported" and ebook_path(b):
+    ep = ebook_path(b) if b.get("status") == "imported" else None
+    if ep:
         state = "ready"
     elif q:
         state = "downloading"
@@ -644,7 +645,7 @@ def slim_book(b: dict, queue: dict) -> dict:
             "progress": round(q.get("percentage") or 0) if q else 0,
             "rating": round(b["averageRating"], 1) if b.get("averageRating") else None,
             "ratings": b.get("ratingsCount") or 0, "added": b.get("createdAt") or "",
-            "format": Path(path).suffix.lstrip(".").upper() if path else ""}
+            "format": ep.suffix.lstrip(".").upper() if ep else ""}
 
 
 async def queue_map() -> dict:
