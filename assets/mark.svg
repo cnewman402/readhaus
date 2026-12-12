@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Readhaus">
+  <title>Readhaus</title>
+  <rect width="64" height="64" rx="15" fill="#2456A6"/>
+  <path d="M12.5 31 L32 14 L51.5 31" fill="none" stroke="#F5F8FC" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="17.5" y="31" width="7" height="16.5" rx="1.5" fill="#F5F8FC"/>
+  <rect x="26.5" y="26" width="7.5" height="21.5" rx="1.5" fill="#8EC1FF"/>
+  <rect x="26.5" y="30" width="7.5" height="2" fill="#2456A6" opacity=".45"/>
+  <g transform="rotate(-20 46 47.5)"><rect x="39" y="31.5" width="7" height="16" rx="1.5" fill="#F5F8FC"/></g>
+  <rect x="12.5" y="47.5" width="39" height="4.5" rx="2.25" fill="#F5F8FC"/>
+</svg>
