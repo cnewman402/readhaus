@@ -968,26 +968,30 @@ async def authors(req: Request):
 async def add_author(req: Request):
     current(req)
     b = await req.json()
+    return {"id": await ensure_author(b["name"], b.get("foreignId", ""))}
+
+
+async def ensure_author(name: str, fid: str = "") -> int:
+    """The Bindery id of this author, adding them (not following new books) if they aren't in the library yet."""
     for x in await library_authors():
-        if x["foreignAuthorId"] == b["foreignId"] or x["authorName"].lower() == b["name"].lower():
-            return {"id": x["id"]}
-    fid = b["foreignId"]
-    if not fid.startswith("hc:"):   # Open Library / NYT author: find the same author in Bindery's catalogue
-        found = await bx("GET", "/search/author", params={"term": b["name"]}) or []
+        if (fid and x["foreignAuthorId"] == fid) or x["authorName"].lower() == name.lower():
+            return x["id"]
+    if not fid.startswith("hc:"):   # Open Library / NYT / unknown: find the same author in Bindery's catalogue
+        found = await bx("GET", "/search/author", params={"term": name}) or []
         found = found if isinstance(found, list) else found.get("results", [])
-        match = next((x for x in found if (x.get("authorName") or x.get("name") or "").lower() == b["name"].lower()), None)
+        match = next((x for x in found if (x.get("authorName") or x.get("name") or "").lower() == name.lower()), None)
         if not match:
-            raise HTTPException(404, f"Couldn't find {b['name']} in Bindery's catalogue")
+            raise HTTPException(404, f"Couldn't find {name} in Bindery's catalogue")
         fid = match.get("foreignAuthorId") or match.get("foreignId")
         for x in await library_authors():
             if x["foreignAuthorId"] == fid:
-                return {"id": x["id"]}
+                return x["id"]
     i = await ids()
-    r = await bx("POST", "/author", json={"foreignAuthorId": fid, "authorName": b["name"],
+    r = await bx("POST", "/author", json={"foreignAuthorId": fid, "authorName": name,
                                           "monitored": True, "searchOnAdd": False, "monitorNewItems": "none",
                                           "rootFolderId": i["root_folder_id"], "qualityProfileId": i["quality_profile_id"],
                                           "metadataProfileId": i["metadata_profile_id"]})
-    return {"id": r["id"]}
+    return r["id"]
 
 
 @app.get("/api/authors/{aid}")
@@ -1157,6 +1161,22 @@ async def get_book(req: Request, bid: int):
     return {**await grab(bid), "bookId": bid}
 
 
+async def find_in_library(fid: str, title: str, author: str) -> int | None:
+    """Bindery's id for a book that's already in the library (e.g. its author was added earlier)."""
+    if not title:
+        return None
+    try:
+        res = await bx("GET", "/search/book", params={"term": f"{title} {author}".strip()})
+    except HTTPException:
+        return None
+    res = res if isinstance(res, list) else (res or {}).get("results", [])
+    for x in res:
+        if x.get("libraryBookId") and (x.get("foreignBookId") == fid or
+                                       (x.get("title", "").lower() == title.lower() and fid.startswith(("ol:", "nyt:")))):
+            return x["libraryBookId"]
+    return None
+
+
 @app.post("/api/books/get")
 async def get_by_foreign(req: Request):
     """From search/discover: add the single book (and its author) then grab it."""
@@ -1177,17 +1197,31 @@ async def get_by_foreign(req: Request):
         bid = match.get("libraryBookId")
         fid = match.get("foreignBookId")
     if not bid:
+        bid = await find_in_library(fid, b.get("title", ""), b.get("author", ""))
+    if not bid:
         i = await ids()
+        body = {"foreignBookId": fid, "monitored": True, "rootFolderId": i["root_folder_id"],
+                "qualityProfileId": i["quality_profile_id"], "metadataProfileId": i["metadata_profile_id"]}
         async with httpx.AsyncClient(base_url=f"{get('bindery.url').rstrip('/')}/api/v1", timeout=120,
                                      headers={"X-Api-Key": get("bindery.api_key")}) as c:
-            resp = await c.post("/author/book", json={"foreignBookId": fid, "monitored": True,
-                                                      "rootFolderId": i["root_folder_id"],
-                                                      "qualityProfileId": i["quality_profile_id"],
-                                                      "metadataProfileId": i["metadata_profile_id"]})
-        r = resp.json() if resp.content else {}
-        if resp.status_code >= 400 and not r.get("existingBook"):
-            raise HTTPException(resp.status_code, r.get("error", "Couldn't add that book"))
-        bid = (r.get("existingBook") or {}).get("id") or r.get("id") or (r.get("book") or {}).get("id")
+            resp = await c.post("/author/book", json=body)
+            r = resp.json() if resp.content else {}
+            if resp.status_code >= 400 and not r.get("existingBook") and "author" in str(r.get("error", "")).lower() \
+                    and b.get("author"):
+                # Bindery couldn't look the author up from the book alone: add the author first, then retry
+                await ensure_author(b["author"], b.get("authorForeignId") or "")
+                for _ in range(10):     # Bindery loads the author's catalogue in the background
+                    bid = await find_in_library(fid, b.get("title", ""), b["author"])
+                    if bid:
+                        break
+                    await asyncio.sleep(2)
+                if not bid:
+                    resp = await c.post("/author/book", json=body)
+                    r = resp.json() if resp.content else {}
+        if not bid:
+            if resp.status_code >= 400 and not r.get("existingBook"):
+                raise HTTPException(resp.status_code, r.get("error", "Couldn't add that book"))
+            bid = (r.get("existingBook") or {}).get("id") or r.get("id") or (r.get("book") or {}).get("id")
     if not bid:
         raise HTTPException(502, "Couldn't add that book")
     return {**await grab(bid), "bookId": bid}
