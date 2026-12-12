@@ -157,7 +157,32 @@ def upsert_user(username: str, source: str, display: str = "", email: str = "", 
 
 app = FastAPI(title="Readhaus", version=VERSION)
 app.add_middleware(SessionMiddleware, secret_key=_secret(), max_age=60 * 60 * 24 * 60, same_site="lax",
-                   https_only=os.environ.get("COOKIE_SECURE", "false").lower() == "true")
+                   https_only=os.environ.get("COOKIE_SECURE", "auto").lower() == "true")
+
+
+class SecureCookieOnHttps:
+    """COOKIE_SECURE=auto (default): mark cookies Secure whenever the visitor came in over HTTPS
+    (directly or through a proxy that sends X-Forwarded-Proto), and leave plain-HTTP LAN access working."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("scheme") != "https":
+            return await self.app(scope, receive, send)
+
+        async def send_wrapper(msg):
+            if msg["type"] == "http.response.start":
+                hdrs = []
+                for k, v in msg.get("headers", []):
+                    if k.lower() == b"set-cookie" and b"secure" not in v.lower():
+                        v += b"; secure"
+                    hdrs.append((k, v))
+                msg["headers"] = hdrs
+            await send(msg)
+        await self.app(scope, receive, send_wrapper)
+
+
+app.add_middleware(SecureCookieOnHttps)
 
 
 def current(req: Request) -> sqlite3.Row:
@@ -1252,7 +1277,8 @@ async def admin_settings(req: Request):
     return {"values": values, "googleRedirectUri": google_redirect_uri(req),
             "oidcRedirectUri": callback_uri(req, "oidc"), "plexCallbackUri": callback_uri(req, "plex"),
             "hardcoverTokenUrl": HARDCOVER_TOKEN_URL,
-            "hardcoverExpires": str(next_jan1()), "hardcoverDaysLeft": days, "version": VERSION}
+            "hardcoverExpires": str(next_jan1()), "hardcoverDaysLeft": days, "version": VERSION,
+            "seenAs": str(req.base_url).rstrip("/"), "https": req.url.scheme == "https"}
 
 
 @app.put("/api/admin/settings")
