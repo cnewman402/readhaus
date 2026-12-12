@@ -76,6 +76,10 @@ The main button changes as the book moves along:
 
 Most books are ready **within a few minutes** of tapping **Get book**.
 
+The same buttons show on every shelf, so books already in the library say **Read** (or **Downloading** /
+**Waiting for release**) instead of **Get book**. While a book downloads, its card shows a progress bar that updates
+by itself, and you get a message the moment it's ready.
+
 ---
 
 ## Authors
