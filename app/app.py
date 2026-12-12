@@ -58,6 +58,10 @@ SETTINGS = {
     "bindery.quality_profile_id": ("BINDERY_QUALITY_PROFILE_ID", "", False),
     "bindery.metadata_profile_id": ("BINDERY_METADATA_PROFILE_ID", "", False),
     "library.ebook_only": ("EBOOK_ONLY", "true", False),
+    "apple.charts": ("APPLE_CHARTS", "true", False),
+    "apple.covers": ("APPLE_COVERS", "true", False),
+    "apple.details": ("APPLE_DETAILS", "true", False),
+    "apple.country": ("APPLE_COUNTRY", "us", False),
     "sab.url": ("SABNZBD_URL", "", False),
     "sab.api_key": ("SABNZBD_API_KEY", "", True),
     "smtp.host": ("SMTP_HOST", "", False),
@@ -659,16 +663,44 @@ _cache: dict = {}
 BOOK_FIELDS = "id title slug release_year users_read_count image { url } contributions(limit: 1) { author { name slug } }"
 
 
+_hc_calls: list = []          # times of recent Hardcover requests (it allows about 60 a minute)
+_hc_gate = asyncio.Lock()
+
+
+async def _hc_slot():
+    async with _hc_gate:
+        while True:
+            now = time.time()
+            _hc_calls[:] = [t for t in _hc_calls if t > now - 60]
+            if len(_hc_calls) < 50:
+                _hc_calls.append(now)
+                return
+            await asyncio.sleep(_hc_calls[0] + 60.5 - now)
+
+
 async def hc(query: str) -> dict:
     token = get("hardcover.token").removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(503, "Book discovery needs a Hardcover token. An admin can add one in Settings.")
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.post("https://api.hardcover.app/v1/graphql", json={"query": query},
-                         headers={"authorization": f"Bearer {token}"})
-    if r.status_code in (401, 403):
-        raise HTTPException(503, "The Hardcover token was rejected. It may have expired - an admin can update it in Settings.")
-    return r.json().get("data") or {}
+    for attempt in range(3):
+        await _hc_slot()
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post("https://api.hardcover.app/v1/graphql", json={"query": query},
+                             headers={"authorization": f"Bearer {token}"})
+        if r.status_code in (401, 403):
+            raise HTTPException(503, "The Hardcover token was rejected. It may have expired - an admin can update it in Settings.")
+        if r.status_code == 429 or (r.status_code == 200 and "throttl" in r.text[:300].lower()):
+            try:
+                wait = float(r.headers.get("retry-after") or 0)
+            except ValueError:
+                wait = 0
+            await asyncio.sleep(min(max(wait, 3 * (attempt + 1)), 20))   # Hardcover says slow down: wait, then retry
+            continue
+        try:
+            return r.json().get("data") or {}
+        except ValueError:
+            return {}
+    raise httpx.HTTPError("Hardcover is busy right now")   # callers keep what they had instead of saving blanks
 
 
 _hc_down: dict = {}
@@ -834,6 +866,162 @@ def hc_book(b: dict) -> dict:
             "authorForeignId": f"hc:{a['slug']}" if a.get("slug") else ""}
 
 
+# ---------------------------------------------------------------- Apple Books (no key)
+# Top Paid chart, publisher covers, ratings and blurbs. Lookups are cached in SQLite and rate limited
+# (Apple allows about 20 searches a minute), so pages never wait on Apple.
+import re as _re
+import html as _html
+
+_apple_q: list = []            # (key, title, author) waiting for a lookup
+_apple_seen: set = set()
+_apple_last = [0.0]
+_apple_lock = asyncio.Lock()
+
+
+def _norm(t: str) -> str:
+    t = _re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", (t or "").lower()).split(":")[0]
+    return " ".join(_re.sub(r"[^a-z0-9 ]+", " ", t).split())
+
+
+def _apple_key(title: str, author: str) -> str:
+    return f"{_norm(title)}|{(author or '').lower().split(' ')[-1] if author else ''}"
+
+
+def _apple_db():
+    c = db()
+    c.execute("create table if not exists apple_book(key text primary key, cover text, rating real, ratings integer, "
+              "description text, genres text, checked real)")
+    return c
+
+
+def apple_cached(title: str, author: str, queue: bool = True) -> sqlite3.Row | None:
+    if not title:
+        return None
+    k = _apple_key(title, author)
+    with _apple_db() as c:
+        row = c.execute("select * from apple_book where key=?", (k,)).fetchone()
+    stale = not row or row["checked"] < time.time() - (30 if row["cover"] else 7) * 86400
+    if stale and queue and k not in _apple_seen:
+        _apple_seen.add(k)
+        _apple_q.append((k, title, author))
+    return row if row and row["cover"] else None
+
+
+def _apple_art(url: str, size: int = 1000) -> str:
+    return _re.sub(r"/\d+x\d+bb\.(jpg|png)$", f"/{size}x{size}bb.jpg", url or "")
+
+
+async def apple_lookup(title: str, author: str) -> sqlite3.Row | None:
+    """Search Apple Books for this e-book and save what we find (or that we found nothing)."""
+    k = _apple_key(title, author)
+    async with _apple_lock:      # one at a time, at most ~17 a minute
+        wait = _apple_last[0] + 3.5 - time.time()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _apple_last[0] = time.time()
+        try:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as c:
+                r = await c.get("https://itunes.apple.com/search", params={
+                    "term": f"{title} {author}".strip(), "media": "ebook", "limit": 8,
+                    "country": get("apple.country") or "us"})
+            res = r.json().get("results", []) if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            res = None
+    if res is None:
+        return None                 # Apple busy or unreachable: try again another time
+    want, last = _norm(title), (author or "").lower().split(" ")[-1]
+    hit = next((x for x in res if _norm(x.get("trackName", "")) == want
+                and (not last or last in (x.get("artistName") or "").lower())), None)
+    with _apple_db() as c:
+        c.execute("insert or replace into apple_book values (?,?,?,?,?,?,?)", (
+            k, _apple_art(hit.get("artworkUrl100", "")) if hit else "",
+            hit.get("averageUserRating") if hit else None, hit.get("userRatingCount") if hit else None,
+            hit.get("description", "") if hit else "",
+            json.dumps([g for g in (hit.get("genres") or []) if g != "Books"]) if hit else "[]", time.time()))
+        return c.execute("select * from apple_book where key=?", (k,)).fetchone()
+
+
+async def _apple_worker():
+    while True:
+        await asyncio.sleep(2)
+        while _apple_q and flag("apple.covers"):
+            k, t, a = _apple_q.pop(0)
+            try:
+                await apple_lookup(t, a)
+            except Exception:
+                pass
+            _apple_seen.discard(k)
+
+
+def apple_covers(items: list) -> list:
+    """Swap in Apple's publisher cover where we already know it (never waits; unknown books get queued)."""
+    if not flag("apple.covers"):
+        return items
+    for it in items:
+        if isinstance(it, dict) and it.get("title"):
+            row = apple_cached(it["title"], it.get("author", ""))
+            if row:
+                it["image"] = row["cover"]
+    return items
+
+
+def _clean_chart_title(t: str) -> str:
+    """'Sunrise on the Reaping (The Hunger Games)' -> 'Sunrise on the Reaping'; drops ': A Novel'."""
+    t = _re.sub(r"\s*[\(\[][^\)\]]*[\)\]]\s*$", "", t or "")
+    return _re.sub(r":\s*a novel$", "", t, flags=_re.I).strip()
+
+
+async def apple_top10() -> list:
+    """Apple Books Top Paid chart, matched to Hardcover so book pages keep series, pages and ratings."""
+    cc = get("apple.country") or "us"
+    async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
+        r = await c.get(f"https://rss.applemarketingtools.com/api/v2/{cc}/books/top-paid/25/books.json")
+    feed = (r.json().get("feed") or {}).get("results", []) if r.status_code == 200 else []
+
+    async def one(x):
+        title = _clean_chart_title(x.get("name", ""))
+        names = [n.strip() for n in _re.split(r"\s*&\s*|,\s*|\s+and\s+", x.get("artistName", "")) if n.strip()]
+        author = names[0] if names else ""
+        cover = _apple_art(x.get("artworkUrl100", ""))
+        item = None
+        mk = f"chart|{_apple_key(title, author)}"
+        with _apple_db() as c:
+            c.execute("create table if not exists hc_match(key text primary key, data text, checked real)")
+            m = c.execute("select * from hc_match where key=?", (mk,)).fetchone()
+        if m and m["checked"] > time.time() - (30 if m["data"] else 3) * 86400:
+            item = json.loads(m["data"]) if m["data"] else None
+        elif hc_ok():
+            qq = f"{title.split(':')[0]} {author}".replace('"', " ").replace("\\", " ")
+            d = await hc_safe(f'query {{ search(query: "{qq}", query_type: "Book", per_page: 5, page: 1) {{ results }} }}')
+            hits = [h["document"] for h in ((((d or {}).get("search") or {}).get("results") or {}).get("hits") or [])]
+            lasts = [n.lower().split(" ")[-1] for n in names] or [""]
+            h = next((h for h in hits if h.get("slug") and _norm(h.get("title", "")) == _norm(title)
+                      and any(ln in (n or "").lower() for n in h.get("author_names") or [] for ln in lasts)), None)
+            if h:
+                item = {"foreignId": f"hc:{h['slug']}", "title": h.get("title") or title,
+                        "author": (h.get("author_names") or [author])[0], "year": str(h.get("release_year") or ""),
+                        "authorForeignId": ""}
+            if d is not None:      # remember the answer (a miss too), unless Hardcover didn't reply
+                with _apple_db() as c:
+                    c.execute("insert or replace into hc_match values (?,?,?)",
+                              (mk, json.dumps(item) if item else "", time.time()))
+        if not item:
+            item = {"foreignId": f"apple:{x.get('id')}", "title": title, "author": author,
+                    "year": (x.get("releaseDate") or "")[:4], "authorForeignId": ""}
+            _meta[item["foreignId"]] = dict(item, image=cover)
+        item.update(image=cover, state="get")
+        return item
+
+    items = [i for i in await asyncio.gather(*(one(x) for x in feed[:14]), return_exceptions=True) if isinstance(i, dict)]
+    seen, out = set(), []
+    for i in items:                       # skip box sets and duplicates
+        if i["foreignId"] in seen or _re.search(r"box set|collection|\bbooks? \d+-\d+", i["title"], _re.I):
+            continue
+        seen.add(i["foreignId"])
+        out.append(i)
+    return [dict(i, rank=n + 1) for n, i in enumerate(out[:10])]
+
+
 DISCOVER_FILE = DATA / "discover.json"
 _discover_lock = asyncio.Lock()
 
@@ -843,6 +1031,10 @@ def _load_discover_cache():
         saved = json.loads(DISCOVER_FILE.read_text())
         if saved.get("data", {}).get("sections"):
             _cache.update(t=float(saved.get("t", 0)), data=saved["data"])
+            for sec in saved["data"]["sections"]:
+                for b in sec["books"]:
+                    if str(b.get("foreignId", "")).startswith(("apple:", "nyt:")):
+                        _meta.setdefault(b["foreignId"], b)
     except (OSError, ValueError):
         pass
 
@@ -853,7 +1045,13 @@ async def refresh_discover() -> dict | None:
         async with _discover_lock:
             return _cache.get("data")
     async with _discover_lock:
-        data, fresh_for = await build_discover()
+        try:
+            data, fresh_for = await build_discover()
+        except (httpx.HTTPError, ValueError):
+            if _cache.get("data"):
+                _cache["t"] = time.time() - 5.5 * 3600      # keep the saved shelves, try again in 30 minutes
+                return _cache["data"]
+            raise HTTPException(503, "Hardcover is busy right now - try again in a minute.")
         if any(sec["books"] for sec in data["sections"]):
             _cache.update(t=time.time() - (6 * 3600 - fresh_for), data=data)
             try:
@@ -869,8 +1067,13 @@ async def discover(req: Request):
     if _cache.get("data"):
         if _cache.get("t", 0) < time.time() - 6 * 3600 and not _discover_lock.locked():
             asyncio.create_task(refresh_discover())      # serve the saved shelves now, refresh in the background
-        return _cache["data"]
-    return await refresh_discover() or {"sections": [], "authors": []}
+        return _with_covers(_cache["data"])
+    return _with_covers(await refresh_discover() or {"sections": [], "authors": []})
+
+
+def _with_covers(data: dict) -> dict:
+    out = {**data, "sections": [{**sec, "books": apple_covers([dict(b) for b in sec["books"]])} for sec in data["sections"]]}
+    return out
 
 
 async def build_discover() -> tuple[dict, int]:
@@ -905,8 +1108,16 @@ async def build_discover() -> tuple[dict, int]:
     async def nothing():
         return []
 
-    month_ids, week_ids, new_r, classics_r, authors_r = await asyncio.gather(
-        ids_for(30, 30), ids_for(7, 25) if not nyt else nothing(),
+    async def apple_chart():
+        if nyt or not flag("apple.charts"):
+            return []
+        try:
+            return await apple_top10()
+        except (httpx.HTTPError, ValueError):
+            return []
+
+    apple_top, month_ids, week_ids, new_r, classics_r, authors_r = await asyncio.gather(
+        apple_chart(), ids_for(30, 30), ids_for(7, 25) if not nyt else nothing(),
         hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24, "
            f"where: {{release_year: {{_gte: {today.year - 1}}}}}) {{ {BOOK_FIELDS} }} }}"),
         hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24) {{ {BOOK_FIELDS} }} }}"),
@@ -914,7 +1125,12 @@ async def build_discover() -> tuple[dict, int]:
     trending, pb = await asyncio.gather(books_for(month_ids), books_for(week_ids))
     new, classics, authors = new_r.get("books", []), classics_r.get("books", []), authors_r.get("authors", [])
     popular = []
-    if pb:   # "Top 10": a ranked best-seller-style shelf from Hardcover's last 7 days
+    top_note = "Most-read on Hardcover this week"
+    if len(apple_top) >= 5:      # "Top 10": Apple Books Top Paid chart
+        popular, top_note, pb = apple_top, "Top paid on Apple Books right now", []
+        seen = {b["foreignId"] for b in popular}
+        trending = [b for b in trending if f"hc:{b.get('slug')}" not in seen] or trending
+    if pb:   # fallback "Top 10": a ranked best-seller-style shelf from Hardcover's last 7 days
         popular = [dict(hc_book(b), rank=i + 1) for i, b in enumerate([b for b in pb if b.get("slug")][:10])]
         seen = {b["foreignId"] for b in popular}
         trending = [b for b in trending if f"hc:{b.get('slug')}" not in seen] or trending
@@ -924,8 +1140,8 @@ async def build_discover() -> tuple[dict, int]:
         {"title": "All-time favorites", "books": [hc_book(b) for b in classics if b.get("slug")], "source": "hardcover"},
     ]
     if popular:
-        nyt = [{"title": "Top 10 this week", "books": popular, "source": "hardcover", "top10": True,
-                "note": "Most-read on Hardcover this week"}]
+        nyt = [{"title": "Top 10 this week", "books": popular, "source": "apple" if apple_top else "hardcover",
+                "top10": True, "note": top_note}]
     data = {"sections": nyt[:1] + hcs_[:1] + hcs_[1:2] + nyt[1:] + hcs_[2:], "authors": [{"foreignId": f"hc:{a['slug']}", "name": a["name"], "books": a.get("books_count"),
                     "image": (a.get("image") or {}).get("url", "")} for a in authors if a.get("slug")]}
     return data, 6 * 3600
@@ -1044,6 +1260,7 @@ async def author(req: Request, aid: int):
     qm = await queue_map()
     items = [slim_book(b, qm) for b in (books or {}).get("items", []) if not b.get("excluded")]
     items.sort(key=lambda b: (b["year"] or "0000"), reverse=True)
+    apple_covers(items)
     return {"id": a["id"], "name": a["authorName"], "image": img(a.get("imageUrl", "")),
             "bio": (a.get("description") or "")[:700], "following": a.get("monitorNewItems") == "all",
             "loading": not items and not (a.get("lastSync") or {}).get("completedAt"), "books": items}
@@ -1105,13 +1322,38 @@ async def library(req: Request):
     mine = [x for x in items if x["state"] != "get"]
     await enrich(mine)
     mine.sort(key=lambda x: ({"downloading": 0, "looking": 1, "ready": 2}[x["state"]], -x["id"]))
-    return mine
+    return apple_covers(mine)
 
 
 @app.get("/api/book")
 async def book_detail(req: Request, foreignId: str = "", id: int = 0):
     current(req)
-    if foreignId.startswith(("ol:", "nyt:")) and not id:
+    out = await _book_detail(foreignId, id)
+    if out.get("title") and (flag("apple.covers") or flag("apple.details")):
+        row = apple_cached(out["title"], out.get("author", ""), queue=False)
+        if row is None:
+            try:
+                row = await asyncio.wait_for(apple_lookup(out["title"], out.get("author", "")), 6)
+            except asyncio.TimeoutError:
+                row = None
+            row = row if row and row["cover"] else None
+        if row:
+            if flag("apple.covers"):
+                out["image"] = row["cover"]
+            if flag("apple.details"):
+                desc = out.get("description") or ""
+                if len(desc) < 120 and row["description"]:
+                    out["description"] = _html.unescape(_re.sub(r"<br\s*/?>", "\n", row["description"]))
+                    out["description"] = _re.sub(r"<[^>]+>", "", out["description"]).strip()
+                if not out.get("rating") and row["rating"]:
+                    out["rating"], out["ratings"] = row["rating"], row["ratings"]
+                if not out.get("genres"):
+                    out["genres"] = json.loads(row["genres"] or "[]")[:4]
+    return out
+
+
+async def _book_detail(foreignId: str, id: int) -> dict:
+    if foreignId.startswith(("ol:", "nyt:", "apple:")) and not id:
         m = dict(_meta.get(foreignId, {}))
         if foreignId.startswith("ol:"):
             try:
@@ -1214,7 +1456,7 @@ async def find_in_library(fid: str, title: str, author: str) -> int | None:
     res = res if isinstance(res, list) else (res or {}).get("results", [])
     for x in res:
         if x.get("libraryBookId") and (x.get("foreignBookId") == fid or
-                                       (x.get("title", "").lower() == title.lower() and fid.startswith(("ol:", "nyt:")))):
+                                       (x.get("title", "").lower() == title.lower() and fid.startswith(("ol:", "nyt:", "apple:")))):
             return x["libraryBookId"]
     return None
 
@@ -1226,7 +1468,7 @@ async def get_by_foreign(req: Request):
     b = await req.json()
     bid = b.get("libraryId")
     fid = b["foreignId"]
-    if not bid and fid.startswith(("ol:", "nyt:")):
+    if not bid and fid.startswith(("ol:", "nyt:", "apple:")):
         m = _meta.get(fid) or {}
         if fid.startswith("ol:") and not m.get("author"):
             try:
@@ -1391,6 +1633,7 @@ async def _guard_loop():
 @app.on_event("startup")
 async def _start_guard():
     asyncio.create_task(_guard_loop())
+    asyncio.create_task(_apple_worker())
     _load_discover_cache()
     if _cache.get("t", 0) < time.time() - 6 * 3600:
         asyncio.create_task(_warm_discover())
