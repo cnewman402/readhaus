@@ -6,7 +6,7 @@ download client) does the grabbing; Hardcover provides book information.
 
 Ships no content and no download sources: you connect your own.
 """
-import asyncio, base64, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
+import asyncio, base64, json, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlencode
@@ -834,13 +834,49 @@ def hc_book(b: dict) -> dict:
             "authorForeignId": f"hc:{a['slug']}" if a.get("slug") else ""}
 
 
+DISCOVER_FILE = DATA / "discover.json"
+_discover_lock = asyncio.Lock()
+
+
+def _load_discover_cache():
+    try:
+        saved = json.loads(DISCOVER_FILE.read_text())
+        if saved.get("data", {}).get("sections"):
+            _cache.update(t=float(saved.get("t", 0)), data=saved["data"])
+    except (OSError, ValueError):
+        pass
+
+
+async def refresh_discover() -> dict | None:
+    """Rebuild Discover once at a time, keep it in memory and on disk (so restarts stay instant)."""
+    if _discover_lock.locked():
+        async with _discover_lock:
+            return _cache.get("data")
+    async with _discover_lock:
+        data, fresh_for = await build_discover()
+        if any(sec["books"] for sec in data["sections"]):
+            _cache.update(t=time.time() - (6 * 3600 - fresh_for), data=data)
+            try:
+                DISCOVER_FILE.write_text(json.dumps({"t": _cache["t"], "data": data}))
+            except OSError:
+                pass
+        return data
+
+
 @app.get("/api/discover")
 async def discover(req: Request):
     current(req)
-    if _cache.get("t", 0) > time.time() - 6 * 3600:
+    if _cache.get("data"):
+        if _cache.get("t", 0) < time.time() - 6 * 3600 and not _discover_lock.locked():
+            asyncio.create_task(refresh_discover())      # serve the saved shelves now, refresh in the background
         return _cache["data"]
-    nyt = await nyt_sections()
-    if not hc_ok() or (await hc_safe("query { me { username } }")) is None:
+    return await refresh_discover() or {"sections": [], "authors": []}
+
+
+async def build_discover() -> tuple[dict, int]:
+    """Returns (data, seconds it stays fresh)."""
+    nyt, me = await asyncio.gather(nyt_sections(), hc_safe("query { me { username } }") if hc_ok() else asyncio.sleep(0))
+    if not hc_ok() or me is None:
         if not flag("metadata.fallback"):
             raise HTTPException(503, "Book discovery needs a Hardcover token. An admin can add one in Settings.")
         data = await ol_discover()
@@ -851,30 +887,37 @@ async def discover(req: Request):
                                         "books": [dict(b, rank=i + 1) for i, b in enumerate(sec["books"][:10])]})
             sec["books"] = sec["books"][10:] or sec["books"]
         data["sections"] = nyt[:1] + data["sections"][:1] + nyt[1:] + data["sections"][1:]
-        if data["sections"]:
-            _cache.update(t=time.time() - 5 * 3600, data=data)   # retry Hardcover within the hour
-        return data
+        return data, 3600          # retry Hardcover within the hour
     today = dt.date.today()
-    ids_ = (await hc(f'query {{ books_trending(from: "{today - dt.timedelta(days=30)}", to: "{today}", '
-                     f'limit: 30, offset: 0) {{ ids }} }}')).get("books_trending", {}).get("ids", [])
-    trending = (await hc(f"query {{ books(where: {{id: {{_in: {ids_}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
-    trending.sort(key=lambda b: ids_.index(b["id"]) if b["id"] in ids_ else 999)
+
+    async def ids_for(days, limit):
+        r = await hc(f'query {{ books_trending(from: "{today - dt.timedelta(days=days)}", to: "{today}", '
+                     f'limit: {limit}, offset: 0) {{ ids }} }}')
+        return r.get("books_trending", {}).get("ids", [])
+
+    async def books_for(ids_):
+        if not ids_:
+            return []
+        bs = (await hc(f"query {{ books(where: {{id: {{_in: {ids_}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
+        bs.sort(key=lambda b: ids_.index(b["id"]) if b["id"] in ids_ else 999)
+        return bs
+
+    async def nothing():
+        return []
+
+    month_ids, week_ids, new_r, classics_r, authors_r = await asyncio.gather(
+        ids_for(30, 30), ids_for(7, 25) if not nyt else nothing(),
+        hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24, "
+           f"where: {{release_year: {{_gte: {today.year - 1}}}}}) {{ {BOOK_FIELDS} }} }}"),
+        hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24) {{ {BOOK_FIELDS} }} }}"),
+        hc("query { authors(order_by: {users_count: desc}, limit: 24) { name slug books_count image { url } } }"))
+    trending, pb = await asyncio.gather(books_for(month_ids), books_for(week_ids))
+    new, classics, authors = new_r.get("books", []), classics_r.get("books", []), authors_r.get("authors", [])
     popular = []
-    if not nyt:   # "Top 10": a ranked best-seller-style shelf from Hardcover's last 7 days
-        wk = (await hc(f'query {{ books_trending(from: "{today - dt.timedelta(days=7)}", to: "{today}", '
-                       f'limit: 25, offset: 0) {{ ids }} }}')).get("books_trending", {}).get("ids", [])
-        if wk:
-            pb = (await hc(f"query {{ books(where: {{id: {{_in: {wk}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
-            pb.sort(key=lambda b: wk.index(b["id"]) if b["id"] in wk else 999)
-            popular = [dict(hc_book(b), rank=i + 1) for i, b in enumerate([b for b in pb if b.get("slug")][:10])]
-            seen = {b["foreignId"] for b in popular}
-            trending = [b for b in trending if f"hc:{b.get('slug')}" not in seen] or trending
-    new = (await hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24, "
-                    f"where: {{release_year: {{_gte: {today.year - 1}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
-    classics = (await hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24) "
-                         f"{{ {BOOK_FIELDS} }} }}")).get("books", [])
-    authors = (await hc("query { authors(order_by: {users_count: desc}, limit: 24) "
-                        "{ name slug books_count image { url } } }")).get("authors", [])
+    if pb:   # "Top 10": a ranked best-seller-style shelf from Hardcover's last 7 days
+        popular = [dict(hc_book(b), rank=i + 1) for i, b in enumerate([b for b in pb if b.get("slug")][:10])]
+        seen = {b["foreignId"] for b in popular}
+        trending = [b for b in trending if f"hc:{b.get('slug')}" not in seen] or trending
     hcs_ = [
         {"title": "Trending this month", "books": [hc_book(b) for b in trending if b.get("slug")][:24], "source": "hardcover"},
         {"title": "Popular new releases", "books": [hc_book(b) for b in new if b.get("slug")], "source": "hardcover"},
@@ -885,9 +928,7 @@ async def discover(req: Request):
                 "note": "Most-read on Hardcover this week"}]
     data = {"sections": nyt[:1] + hcs_[:1] + hcs_[1:2] + nyt[1:] + hcs_[2:], "authors": [{"foreignId": f"hc:{a['slug']}", "name": a["name"], "books": a.get("books_count"),
                     "image": (a.get("image") or {}).get("url", "")} for a in authors if a.get("slug")]}
-    if any(sec["books"] for sec in data["sections"]):
-        _cache.update(t=time.time(), data=data)
-    return data
+    return data, 6 * 3600
 
 
 # ---------------------------------------------------------------- search & authors
@@ -1350,6 +1391,16 @@ async def _guard_loop():
 @app.on_event("startup")
 async def _start_guard():
     asyncio.create_task(_guard_loop())
+    _load_discover_cache()
+    if _cache.get("t", 0) < time.time() - 6 * 3600:
+        asyncio.create_task(_warm_discover())
+
+
+async def _warm_discover():
+    try:
+        await refresh_discover()
+    except Exception:
+        pass
 
 
 @app.get("/api/admin/ebook-guard")
@@ -1445,7 +1496,7 @@ async def save_settings(req: Request):
             continue  # blank secret = keep the saved one
         put(k, str(v).strip() if not isinstance(v, bool) else ("true" if v else "false"))
     _ids.clear()
-    _cache.clear()
+    _cache["t"] = 0          # settings changed: refresh Discover in the background on the next visit
     _oidc_conf.clear()
     _nyt.clear()
     _hc_down.clear()
