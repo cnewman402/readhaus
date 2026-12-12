@@ -1815,7 +1815,11 @@ const ADM_RENDER = {
           ${testRow("oidc", "Test single sign-on")}`)}
       </div>
       <div class="fgroup">${fText("app.public_url", `${B} public address`, { type: "url", inputmode: "url", placeholder: "https://books.example.com",
-        help: `The address people type to open ${B}. Needed for Google, Plex and single sign-on: the redirect addresses above are built from it.` })}</div>
+        help: `The address people type to open ${B}. Needed for Google, Plex and single sign-on: the redirect addresses above are built from it.` })}
+        ${v.seenAs && v.seenAs !== SV("app.public_url") ? `<div class="link-row"><button type="button" class="btn btn-quiet" data-action="adm-use-origin" data-url="${esc(v.seenAs)}">Use this address</button>
+          <span class="help-text">${esc(v.seenAs)}</span></div>` : ""}
+        ${v.https ? `<div class="notice ok">${icon("shield")}<span><strong>Secure connection (HTTPS).</strong> Sign-in is protected automatically; nothing to set.</span></div>`
+          : `<div class="notice">${icon("info")}<span><strong>Plain HTTP.</strong> Fine on your home network. Before people use ${B} away from home, put it behind HTTPS (a reverse proxy or tunnel). ${B} then protects sign-in automatically.</span></div>`}</div>
       ${saveBar()}</form>`;
   },
   bookinfo() {
@@ -1904,7 +1908,8 @@ const ADM_RENDER = {
       a.oidc && (oidcGeneric() ? "Single sign-on" : `${oidcName()} (single sign-on)`)].filter(Boolean).join(", ") || "–";
     return `${panelHead("About", "")}
       <div class="fgroup"><dl class="about-dl"><dt>App</dt><dd>${esc(BRAND.name)}</dd><dt>Version</dt><dd>${esc(v.version || st.version || "")}</dd>
-        <dt>Sign-in</dt><dd>${esc(ways)}</dd><dt>Public address</dt><dd>${SV("app.public_url") ? esc(SV("app.public_url")) : "Not set"}</dd></dl></div>
+        <dt>Sign-in</dt><dd>${esc(ways)}</dd><dt>Public address</dt><dd>${SV("app.public_url") ? esc(SV("app.public_url")) : "Not set"}</dd>
+        <dt>Connection</dt><dd>${v.https ? "HTTPS (secure)" : "HTTP"}</dd></dl></div>
       <div class="fgroup"><p class="help-text" style="font-size:var(--t-sm)">${esc(BRAND.name)} ships no content or download sources — you connect your own.</p></div>`;
   },
 };
@@ -2163,6 +2168,7 @@ document.addEventListener("click", (e) => {
     case "close-menu": setTimeout(() => closeMenu(), 0); break;
     case "close-dialog": closeDialog(t.closest("dialog")); break;
     case "theme": setTheme(t.dataset.mode); break;
+    case "adm-use-origin": { const f = document.getElementById(fid("app.public_url")); if (f) { f.value = t.dataset.url; f.dispatchEvent(new Event("input", { bubbles: true })); f.focus(); } break; }
     case "settings": closeDialog($("#dlg-book")); openSettings(); break;
     case "signout": signOut(); break;
     case "retry": route(); break;
