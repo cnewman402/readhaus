@@ -238,6 +238,13 @@ button.cover:hover { transform: translateY(-3px); box-shadow: 0 2px 2px rgba(15,
 .card-sub .linkish { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .card-sub .year { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
 .card-action { margin-top: var(--s3); }
+.genre-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s5); }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 14px;
+  font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.genre-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; margin-top: var(--s2); }
+.genre-pick label { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); cursor: pointer; }
+.genre-pick input { width: 16px; height: 16px; accent-color: var(--accent); }
 /* Ranked shelves (Top 10, NYT): a slim bookmark ribbon hanging from the cover's top-left (status badge owns the right) */
 .rank { position: absolute; left: 10px; top: -2px; z-index: 2; width: 28px; height: 42px; padding-top: 10px; box-sizing: border-box;
   display: flex; justify-content: center; align-items: flex-start;
@@ -457,7 +464,7 @@ details.help summary { cursor: pointer; font-weight: 600; color: var(--accent); 
   .avatar-btn { margin-left: auto; width: 36px; height: 36px; }
   .brand { font-size: 1.3rem; }
   main { padding-bottom: calc(var(--tabbar-h) + var(--s7) + env(safe-area-inset-bottom)); padding-top: var(--s4); }
-  .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 30; left: 0; right: 0; bottom: 0;
+  .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; z-index: 30; left: 0; right: 0; bottom: 0;
     height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     border-top: 1px solid var(--line); }
@@ -801,6 +808,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
       <a class="brand" href="#/discover" aria-label="Home"><svg aria-hidden="true"><use href="#logo-mark"/></svg><span data-brand="name"></span></a>
       <nav class="tabs" aria-label="Main">
         <a class="tab" href="#/discover" data-tab="discover">Discover</a>
+        <a class="tab" href="#/genres" data-tab="genres">Genres</a>
         <a class="tab" href="#/books" data-tab="books">My Books</a>
         <a class="tab" href="#/authors" data-tab="authors">Authors</a>
       </nav>
@@ -814,6 +822,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
   <main id="main" tabindex="-1"></main>
   <nav class="tabbar" aria-label="Main">
     <a href="#/discover" data-tab="discover"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg>Discover</a>
+    <a href="#/genres" data-tab="genres"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Genres</a>
     <a href="#/books" data-tab="books"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>My Books</a>
     <a href="#/authors" data-tab="authors"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Authors</a>
   </nav>
@@ -1003,13 +1012,13 @@ function route(opts = {}) {
   closeMenu();
   const r = parseHash();
   S.view = r.name;
-  const tabFor = { discover: "discover", books: "books", authors: "authors", author: "authors" }[r.name];
+  const tabFor = { discover: "discover", books: "books", authors: "authors", author: "authors", genres: "genres" }[r.name];
   document.body.dataset.view = r.name;
   document.title = BRAND.name;
   $$("[data-tab]").forEach((a) => (a.dataset.tab === tabFor ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   if (r.name !== "search") $("#q").value = "";
   if (!opts.keepScroll) window.scrollTo(0, 0);
-  const views = { discover: viewDiscover, books: viewBooks, authors: viewAuthors, author: () => viewAuthor(r.arg), search: () => viewSearch(r.q),
+  const views = { discover: viewDiscover, genres: viewGenres, books: viewBooks, authors: viewAuthors, author: () => viewAuthor(r.arg), search: () => viewSearch(r.q),
     admin: () => viewAdmin(r.arg) };
   (views[r.name] || viewDiscover)();
   if (opts.focus) main().focus({ preventScroll: true });
@@ -1030,6 +1039,35 @@ function renderFeatureCta() {
   if (b.state === "get") el.innerHTML = `<button class="btn btn-primary" data-action="get" data-key="${esc(FEATURED)}">${icon("plus")}Get this book</button>`;
   else if (b.state === "ready") el.innerHTML = `<button class="btn btn-primary" data-action="read-menu" data-key="${esc(FEATURED)}" aria-haspopup="menu" aria-expanded="false">Read${icon("chev")}</button>`;
   else el.innerHTML = cardAction(b, FEATURED).replace("status-pill", "status-pill").replace(/class="status-pill/, 'style="display:inline-flex" class="status-pill');
+}
+async function viewGenres() {
+  const token = S.token;
+  main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Genres</h1>
+      <p class="page-sub">The best-selling books on Apple Books right now, by genre.</p></div></div>
+    ${[1, 2].map(() => `<section class="section"><div class="sk" style="height:22px;width:220px;margin-bottom:18px"></div><div class="shelf">${skCards(8)}</div></section>`).join("")}`;
+  main().setAttribute("aria-busy", "true");
+  try {
+    const d = await api("GET", "/api/genres");
+    if (token !== S.token) return;
+    const list = d.genres || [];
+    list.forEach((g) => rememberAll(g.books));
+    const chips = list.length > 1 ? `<nav class="genre-chips" aria-label="Jump to a genre">${list.map((g) =>
+      `<button type="button" class="chip" data-action="jump" data-target="sh-g${esc(g.id)}">${esc(g.title)}</button>`).join("")}</nav>` : "";
+    const shelf = (g) => `<section class="section" aria-labelledby="sh-g${esc(g.id)}">
+      <div class="section-head"><div><h2 class="section-title display" id="sh-g${esc(g.id)}">${esc(g.title)}</h2><p class="section-sub">${esc(g.note || "")}</p></div>
+        <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-g${esc(g.id)}" aria-label="Scroll ${esc(g.title)} left">${icon("left")}</button>
+        <button class="icon-btn" data-scroll="1" data-target="shelf-g${esc(g.id)}" aria-label="Scroll ${esc(g.title)} right">${icon("right")}</button></div></div>
+      <div class="shelf" id="shelf-g${esc(g.id)}">${g.books.map(card).join("")}</div></section>`;
+    main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Genres</h1>
+        <p class="page-sub">The best-selling books on Apple Books right now, by genre.</p></div></div>${chips}`
+      + (list.length ? list.map(shelf).join("") : `<div class="section">${emptyState(d.loading ? "Loading the genre charts" : "No genres to show",
+          d.loading ? "This takes a few seconds the first time. Try again in a moment." : "An admin can pick genres in Admin settings → Book info.",
+          `<button class="btn btn-quiet" data-action="retry">${icon("refresh")}Refresh</button>`)}</div>`);
+    if (d.loading && list.length) setTimeout(() => { if (token === S.token && S.view === "genres") route({ keepScroll: true }); }, 8000);
+    updateScrollButtons();
+  } catch (e) {
+    if (token === S.token && e.status !== 401) main().innerHTML = errorState(e);
+  } finally { main().removeAttribute("aria-busy"); }
 }
 async function viewDiscover() {
   const token = S.token;
@@ -1844,7 +1882,10 @@ const ADM_RENDER = {
           ${fToggle("apple.charts", "Top 10 from Apple Books", "Discover's Top 10 uses Apple Books' Top Paid chart. Falls back to Hardcover's most-read books if Apple can't be reached.")}
           ${fToggle("apple.covers", "Apple Books covers", "Use the publisher's high-resolution e-book cover when Apple has the book. Other books keep their Hardcover cover.")}
           ${fToggle("apple.details", "Fill gaps from Apple Books", "When Hardcover has no rating, a very short synopsis or no genres, show Apple's instead.")}
-          ${fSelect("apple.country", "Store country", [["us", "United States"], ["gb", "United Kingdom"], ["ca", "Canada"], ["au", "Australia"], ["ie", "Ireland"], ["nz", "New Zealand"]])}</div>
+          ${fSelect("apple.country", "Store country", [["us", "United States"], ["gb", "United Kingdom"], ["ca", "Canada"], ["au", "Australia"], ["ie", "Ireland"], ["nz", "New Zealand"]])}
+          <div class="field"><label>Genres tab</label><p class="help-text">Pick the Apple Books genre charts to show on the Genres tab.</p>
+            <input type="hidden" id="${fid("apple.genres")}" data-setting="apple.genres" value="${esc(SV("apple.genres") || "")}">
+            <div class="genre-pick" id="genre-pick"><span class="help-text">Loading genres…</span></div></div></div>
       </div>
       ${saveBar()}</form>`;
   },
@@ -1961,6 +2002,19 @@ function renderAdminNav() {
   nav.innerHTML = ADM_SECTIONS.map(([id, label, ic]) => `<a href="#/admin/${id}"${id === S.adm.section ? ' aria-current="page"' : ""}>${icon(ic)}${label}${worst[id]
     ? `<span class="nav-dot ${worst[id]}"><span class="sr-only">${worst[id] === "error" ? "(needs setup)" : "(needs attention)"}</span></span>` : ""}</a>`).join("");
 }
+async function loadGenrePicker() {
+  const box = $("#genre-pick"), hidden = document.getElementById(fid("apple.genres"));
+  if (!box || !hidden) return;
+  try {
+    const all = await api("GET", "/api/genres/all");
+    const on = new Set(hidden.value.split(",").filter(Boolean));
+    box.innerHTML = all.map((g) => `<label><input type="checkbox" value="${esc(g.id)}"${on.has(String(g.id)) ? " checked" : ""}> ${esc(g.name)}</label>`).join("");
+    box.addEventListener("change", () => {
+      hidden.value = $$("input:checked", box).map((x) => x.value).join(",");
+      hidden.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  } catch { box.innerHTML = `<span class="help-text">Couldn't load the genre list.</span>`; }
+}
 async function loadGuardStatus() {
   const el = $("#guard-status");
   if (!el) return;
@@ -1980,6 +2034,7 @@ function renderAdminPanel() {
   panel.innerHTML = ADM_RENDER[sec]();
   S.adm.dirty = false;
   if (sec === "downloads") loadGuardStatus();
+  if (sec === "bookinfo") loadGenrePicker();
   const form = $("#adm-form");
   if (form) {
     form.addEventListener("submit", (e) => { e.preventDefault(); saveAdminForm(); });
@@ -2192,6 +2247,7 @@ document.addEventListener("click", (e) => {
     case "close-menu": setTimeout(() => closeMenu(), 0); break;
     case "close-dialog": closeDialog(t.closest("dialog")); break;
     case "theme": setTheme(t.dataset.mode); break;
+    case "jump": { const h = document.getElementById(t.dataset.target); if (h) { const y = h.getBoundingClientRect().top + scrollY - 90; scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } break; }
     case "adm-use-origin": { const f = document.getElementById(fid("app.public_url")); if (f) { f.value = t.dataset.url; f.dispatchEvent(new Event("input", { bubbles: true })); f.focus(); } break; }
     case "settings": closeDialog($("#dlg-book")); openSettings(); break;
     case "signout": signOut(); break;
