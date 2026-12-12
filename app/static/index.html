@@ -1415,7 +1415,8 @@ async function getBook(k, btn) {
   if (btn) { btn.setAttribute("aria-busy", "true"); btn.disabled = true; }
   try {
     const r = b.id ? await api("POST", `/api/books/${encodeURIComponent(b.id)}/get`)
-      : await api("POST", "/api/books/get", { foreignId: b.foreignId, libraryId: b.libraryId ?? undefined });
+      : await api("POST", "/api/books/get", { foreignId: b.foreignId, libraryId: b.libraryId ?? undefined,
+        author: b.author || undefined, authorForeignId: b.authorForeignId || undefined, title: b.title || undefined });
     b.state = r.state || "downloading";
     if (r.bookId) { b.id = r.bookId; b.libraryId = r.bookId; }
     if (b.state === "downloading" && !b.progress) b.progress = 0;
