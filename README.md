@@ -37,6 +37,24 @@ Prowlarr indexers and download client.
 | **Admin settings** | Everything configurable in the app, with connection tests and health warnings |
 | **Looks good everywhere** | Desktop, tablet and phone; light and dark mode (follows your device, or pick one in the account menu) |
 
+## Screenshots
+
+| Discover: Top 10 this week | Book details |
+|---|---|
+| ![Top 10](docs/guide/21-discover-top-10.png) | ![Book details](docs/guide/23-book-details.png) |
+| **My Books** | **An author's page** |
+| ![My Books](docs/guide/26-my-books.png) | ![Author page](docs/guide/25-author-page.png) |
+| **Dark mode** | **Search** |
+| ![Dark mode](docs/guide/32-dark-discover.png) | ![Search](docs/guide/22-search.png) |
+| **Admin settings: sign-in methods** | **Admin settings: book info** |
+| ![Sign-in methods](docs/guide/14-admin-sign-in.png) | ![Book info](docs/guide/13-admin-book-info.png) |
+
+| On a phone | | Sign in |
+|---|---|---|
+| ![Phone Discover](docs/guide/30-phone-discover.png) | ![Phone My Books](docs/guide/31-phone-my-books.png) | ![Sign in](docs/guide/02-sign-in.png) |
+
+More in the **[Setup guide](docs/SETUP.md)** and **[Using Readhaus](docs/USING.md)**.
+
 ## What you need
 
 | Requirement | Why | Notes |
