@@ -1850,6 +1850,7 @@ const ADM_RENDER = {
       ${saveBar()}</form>`;
   },
   downloads() {
+    const B = esc(BRAND.name);
     return `<form id="adm-form" novalidate>${panelHead("Downloads", "Connect Bindery, which finds and downloads the books people ask for.")}
       <div class="fgroup"><div class="notice">${icon("info")}<span>Bindery does the searching and downloading using your own Prowlarr indexers and download client.</span></div>
         <div class="fgrid">${fText("bindery.url", "Bindery address", { full: true, type: "url", inputmode: "url", placeholder: "http://bindery:8787" })}
