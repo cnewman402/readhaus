@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<script>try { const t = localStorage.getItem("readhaus.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<title>Readhaus</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%20role%3D%22img%22%20aria-label%3D%22Readhaus%22%3E%20%3Ctitle%3EReadhaus%3C/title%3E%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%232456A6%22/%3E%20%3Cpath%20d%3D%22M12.5%2031%20L32%2014%20L51.5%2031%22%20fill%3D%22none%22%20stroke%3D%22%23F5F8FC%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%20%3Crect%20x%3D%2217.5%22%20y%3D%2231%22%20width%3D%227%22%20height%3D%2216.5%22%20rx%3D%221.5%22%20fill%3D%22%23F5F8FC%22/%3E%20%3Crect%20x%3D%2217.5%22%20y%3D%2235%22%20width%3D%227%22%20height%3D%222%22%20fill%3D%22%232456A6%22/%3E%20%3Crect%20x%3D%2226.5%22%20y%3D%2226%22%20width%3D%227.5%22%20height%3D%2221.5%22%20rx%3D%221.5%22%20fill%3D%22%238EC1FF%22/%3E%20%3Crect%20x%3D%2226.5%22%20y%3D%2230%22%20width%3D%227.5%22%20height%3D%222%22%20fill%3D%22%232456A6%22%20opacity%3D%22.35%22/%3E%20%3Cg%20transform%3D%22rotate%28-20%2046%2047.5%29%22%3E%3Crect%20x%3D%2239%22%20y%3D%2231.5%22%20width%3D%227%22%20height%3D%2216%22%20rx%3D%221.5%22%20fill%3D%22%23F5F8FC%22/%3E%20%3Crect%20x%3D%2239%22%20y%3D%2235.5%22%20width%3D%227%22%20height%3D%222%22%20fill%3D%22%232456A6%22/%3E%3C/g%3E%20%3Crect%20x%3D%2212.5%22%20y%3D%2247.5%22%20width%3D%2239%22%20height%3D%224.5%22%20rx%3D%222.25%22%20fill%3D%22%23F5F8FC%22/%3E%20%3C/svg%3E%20">
+<style>
+/* =====================================================================
+   BRAND TOKENS  (rebrand here; the logo mark is <symbol id="logo-mark"> and the favicon <link> in <head>)
+   ===================================================================== */
+:root {
+  --hs-primary: #2456A6;        /* readhaus blue: buttons, links */
+  --hs-primary-dark: #183D78;   /* hover / pressed */
+  --hs-primary-ink: #FFFFFF;    /* text on primary */
+  --hs-accent: #1F6F5C;         /* "ready" badges (semantic green), focus */
+  --hs-surface: #FFFFFF;
+  --hs-background: #F5F8FC;
+  --hs-ink: #0F1B2D;
+  --hs-muted: #55657A;
+  --hs-line: #DCE4EE;           /* borders only, never text */
+  --hs-success: #2E7034;
+  --hs-warning: #9A5800;
+  --hs-glow: #8EC1FF;           /* decorative only, never text */
+  --hs-hearth: #12233F;         /* hero + sign-in panel (deep navy) */
+  --hs-hearth-ink: #EEF3FA;     /* text on the hearth panel */
+  --hs-hearth-accent: #8EC1FF;  /* small text accents on the hearth panel */
+  --font-display: "Lora", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+  /* placeholder-cover cloth tones */
+  --tone-0: #2C6A5C; --tone-1: #873A1B; --tone-2: #4F4A3F; --tone-3: #5B3B52; --tone-4: #7A5521; --tone-5: #2F4A5C;
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) {
+    --hs-background: #0E1726; --hs-surface: #16223A; --hs-ink: #E8EEF7; --hs-muted: #A3B1C6; --hs-line: #24324D;
+    --hs-primary: #7AA7F0; --hs-primary-dark: #9CBEF5; --hs-primary-ink: #0E1726;
+    --hs-accent: #6FB3A2; --hs-success: #7CC487; --hs-warning: #E0A24A; --hs-hearth: #13203A;
+  }
+}
+:root[data-theme="dark"] {
+    --hs-background: #0E1726; --hs-surface: #16223A; --hs-ink: #E8EEF7; --hs-muted: #A3B1C6; --hs-line: #24324D;
+    --hs-primary: #7AA7F0; --hs-primary-dark: #9CBEF5; --hs-primary-ink: #0E1726;
+    --hs-accent: #6FB3A2; --hs-success: #7CC487; --hs-warning: #E0A24A; --hs-hearth: #13203A;
+  }
+/* =====================================================================
+   SYSTEM TOKENS (derived from the brand tokens; normally no need to edit)
+   ===================================================================== */
+:root {
+  --bg: var(--hs-background); --surface: var(--hs-surface); --raised: color-mix(in srgb, var(--hs-surface) 55%, var(--hs-background));
+  --ink: var(--hs-ink); --ink-muted: var(--hs-muted); --line: var(--hs-line);
+  --accent: var(--hs-primary); --accent-hover: var(--hs-primary-dark); --accent-ink: var(--hs-primary-ink);
+  --ok: var(--hs-accent); --busy: var(--hs-primary); --wait: var(--hs-warning); --danger: #A8321F; --on-status: #FFFFFF;
+  --focus: var(--hs-accent);
+  --brand-cloth: var(--hs-hearth); --brand-cloth-ink: var(--hs-hearth-ink); --brand-gilt: var(--hs-glow);
+  --brand-gilt-text: var(--hs-warning);
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+  --t-xs: 0.78rem; --t-sm: 0.875rem; --t-md: 1rem; --t-lg: 1.25rem; --t-xl: 1.6rem; --t-2xl: 2.15rem; --t-3xl: 3.05rem;
+  --r-cover: 3px; --r-ctl: 10px; --r-panel: 18px;
+  --shadow-cover: 0 1px 1px rgba(15, 27, 45, .18), 0 6px 14px -6px rgba(15, 27, 45, .38);
+  --shadow-pop: 0 18px 50px -12px rgba(15, 27, 45, .35), 0 2px 6px rgba(15, 27, 45, .08);
+  --page: 1320px; --gutter: clamp(16px, 4vw, 40px);
+  --header-h: 64px; --tabbar-h: 64px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) { --on-status: #1F1B16; --danger: #F0A08C;
+          --shadow-cover: 0 1px 1px rgba(0,0,0,.5), 0 8px 18px -6px rgba(0,0,0,.7); }
+}
+:root[data-theme="dark"] { --on-status: #1F1B16; --danger: #F0A08C;
+          --shadow-cover: 0 1px 1px rgba(0,0,0,.5), 0 8px 18px -6px rgba(0,0,0,.7); }
+
+/* ---------- base ---------- */
+:root { color-scheme: light dark; } :root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
+.theme-seg { display: flex; gap: 4px; margin: 4px var(--s2) var(--s2); padding: 3px; border-radius: 10px; background: var(--raised); }
+.theme-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; border: 0;
+  border-radius: 8px; background: transparent; color: var(--ink-muted); font-size: var(--t-xs); font-weight: 600; }
+.theme-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(15,27,45,.18); }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--t-md)/1.5 var(--font-ui);
+       -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+img { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.on-cloth :focus-visible { outline-color: var(--hs-glow); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+           clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: var(--s4); top: -200px; z-index: 100; background: var(--surface); padding: var(--s2) var(--s4);
+        border-radius: var(--r-ctl); box-shadow: var(--shadow-pop); }
+.skip:focus { top: var(--s3); }
+.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round; }
+.display { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.01em; font-optical-sizing: auto; }
+
+/* ---------- cloth (the one signature surface: linen bookcloth with a stamped gilt frame) ---------- */
+.cloth { position: relative; background-color: var(--brand-cloth); color: var(--brand-cloth-ink); isolation: isolate;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.07) 0 1px, transparent 1px 3px),
+    radial-gradient(70% 90% at 92% 105%, color-mix(in srgb, var(--hs-primary) 38%, transparent), transparent 70%),
+    radial-gradient(45% 55% at 88% 100%, color-mix(in srgb, var(--hs-glow) 22%, transparent), transparent 70%); }
+.cloth::before { content: ""; position: absolute; inset: 10px; border: 1px solid color-mix(in srgb, var(--hs-glow) 32%, transparent);
+  border-radius: calc(var(--r-panel) - 7px); pointer-events: none; z-index: -1; }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 40px;
+  padding: 0 var(--s4); border-radius: var(--r-ctl); border: 1px solid transparent; font-weight: 600;
+  font-size: var(--t-sm); text-decoration: none; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-quiet { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.btn-quiet:hover { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
+.btn-ghost { background: transparent; color: var(--ink); }
+.btn-ghost:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.btn-danger { background: transparent; border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); color: var(--danger); }
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.btn-sm { min-height: 34px; padding: 0 var(--s3); font-size: 0.8125rem; border-radius: 8px; }
+.btn-block { width: 100%; }
+.btn[disabled], .btn[aria-busy="true"] { opacity: .6; cursor: default; }
+.icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.icon-btn:hover:not([disabled]) { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
+.icon-btn[disabled] { opacity: .35; cursor: default; }
+.linkish { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; }
+.linkish:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+/* ---------- header ---------- */
+.topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.topbar-in { max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); height: var(--header-h);
+  display: flex; align-items: center; gap: var(--s5); }
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--font-display);
+  font-size: 1.4rem; font-weight: 600; letter-spacing: -0.015em; }
+.brand svg { width: 30px; height: 30px; }
+.tabs { display: flex; gap: var(--s1); }
+.tab { position: relative; display: inline-flex; align-items: center; height: 40px; padding: 0 var(--s3);
+  border-radius: 8px; text-decoration: none; color: var(--ink-muted); font-weight: 550; font-size: 0.9375rem; }
+.tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.tab[aria-current="page"] { color: var(--ink); }
+.tab[aria-current="page"]::after { content: ""; position: absolute; left: var(--s3); right: var(--s3); bottom: -12px;
+  height: 2px; border-radius: 2px; background: var(--accent); }
+.search { position: relative; margin-left: auto; width: min(360px, 34vw); }
+.search .icon { position: absolute; left: 12px; top: 50%; translate: 0 -50%; color: var(--ink-muted); pointer-events: none; }
+.search input { width: 100%; height: 40px; padding: 0 var(--s3) 0 38px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); font-size: 0.9375rem; }
+.search input::placeholder { color: var(--ink-muted); }
+.search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.search input::-webkit-search-cancel-button { cursor: pointer; }
+.avatar-btn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink);
+  font-weight: 650; font-size: 0.95rem; display: grid; place-items: center; flex: none; }
+.avatar-btn:hover { background: var(--accent-hover); }
+
+/* ---------- layout ---------- */
+main:focus, main:focus-visible { outline: none; }
+main { display: block; max-width: var(--page); margin: 0 auto; padding: var(--s5) var(--gutter) var(--s8); outline: none; }
+.page-head { display: flex; align-items: end; justify-content: space-between; gap: var(--s4); flex-wrap: wrap;
+  margin: var(--s4) 0 var(--s6); }
+.page-title { font-size: var(--t-2xl); line-height: 1.1; }
+.page-sub { color: var(--ink-muted); margin-top: var(--s2); max-width: 60ch; }
+.section { margin-top: var(--s7); }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); }
+.section-title { font-size: var(--t-xl); line-height: 1.2; }
+.section-title small { font-family: var(--font-ui); font-size: var(--t-sm); color: var(--ink-muted); font-weight: 500;
+  margin-left: var(--s2); letter-spacing: 0; }
+.scroll-btns { display: flex; gap: var(--s2); }
+@media (hover: none), (max-width: 760px) { .scroll-btns { display: none; } }
+
+/* ---------- hero ---------- */
+.hero { border-radius: var(--r-panel); padding: clamp(28px, 4.5vw, 56px); display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--s6); align-items: center; min-height: 340px; }
+.hero h1 { font-size: clamp(2.2rem, 4.4vw, var(--t-3xl)); line-height: 1.05; font-weight: 600; max-width: 14ch; }
+.hero-lede { margin-top: var(--s4); font-size: 1.0625rem; color: color-mix(in srgb, var(--brand-cloth-ink) 82%, transparent);
+  max-width: 42ch; }
+.hero-stats { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s6); }
+.stat { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 10px; border-radius: 999px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); text-decoration: none; font-size: var(--t-sm); }
+.stat:hover { background: rgba(255,255,255,.14); }
+.stat b { font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; min-width: 1.6ch; text-align: center; }
+.stat .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand-gilt); }
+.stat .dot.busy { background: var(--hs-hearth-accent); }
+.feature { display: flex; gap: var(--s5); align-items: center; justify-content: flex-end; }
+.fan { position: relative; width: 168px; aspect-ratio: 2 / 3; flex: none; margin-right: 26px; }
+.fan .cv { position: absolute; inset: 0; border-radius: var(--r-cover); overflow: hidden;
+  box-shadow: 0 2px 2px rgba(0,0,0,.25), 0 20px 36px -12px rgba(0,0,0,.6); }
+.fan .cv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fan .cv:nth-child(1) { transform: translate(34px, 10px) rotate(7deg) scale(.9); opacity: .75; }
+.fan .cv:nth-child(2) { transform: translate(17px, 5px) rotate(3.5deg) scale(.95); opacity: .9; }
+.fan .cv:nth-child(3) { transform: none; }
+.feature-text { max-width: 250px; }
+.feature-kicker { font-size: var(--t-sm); color: var(--hs-hearth-accent); font-weight: 600; }
+.feature-title { font-size: 1.65rem; line-height: 1.15; margin-top: 6px; }
+.feature-title .linkish { text-align: left; }
+.feature-author { margin-top: 6px; color: color-mix(in srgb, var(--brand-cloth-ink) 80%, transparent); font-size: 0.9375rem; }
+.feature-cta { margin-top: var(--s4); }
+.feature-cta .status-pill { background: rgba(255,255,255,.1); color: var(--brand-cloth-ink); }
+
+/* ---------- covers & cards ---------- */
+.cover { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; padding: 0; border: 0; border-radius: var(--r-cover);
+  background: var(--line); box-shadow: var(--shadow-cover); overflow: hidden; transition: transform .25s var(--ease), box-shadow .25s; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0,0,0,.22) 0, rgba(255,255,255,.18) 2.2%, rgba(255,255,255,0) 5%, rgba(0,0,0,.06) 6.5%, transparent 10%); }
+button.cover:hover { transform: translateY(-3px); box-shadow: 0 2px 2px rgba(15,27,45,.15), 0 16px 26px -10px rgba(15,27,45,.45); }
+.ph { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 14% 12% 12% 16%;
+  color: #eef3fa; text-align: left; background-color: var(--tone-0);
+  background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 1px, transparent 1px 3px),
+                    repeating-linear-gradient(90deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px); }
+.ph::before { content: ""; position: absolute; inset: 7%; border: 1px solid color-mix(in srgb, var(--hs-glow) 45%, transparent); }
+.ph-t { position: relative; font-family: var(--font-display); font-size: clamp(.9rem, 1.15vw, 1.1rem); line-height: 1.15;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.ph-a { position: relative; font-size: .68rem; letter-spacing: .02em; color: rgba(238,243,250,.85); }
+.tone-1 { background-color: var(--tone-1); } .tone-2 { background-color: var(--tone-2); } .tone-3 { background-color: var(--tone-3); }
+.tone-4 { background-color: var(--tone-4); } .tone-5 { background-color: var(--tone-5); }
+/* status = a bookmark ribbon hanging from the top edge of the cover */
+.badge { position: absolute; right: 10px; top: 0; z-index: 1; display: grid; justify-items: center; align-content: start;
+  width: 30px; min-height: 40px; padding: 7px 0 12px; font-size: 0.66rem; font-weight: 700; color: var(--on-status);
+  font-variant-numeric: tabular-nums; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 8px), 0 100%);
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+.badge .icon { width: 14px; height: 14px; stroke-width: 2.6; }
+.badge.ready { background: var(--ok); } .badge.downloading { background: var(--busy); } .badge.looking { background: var(--wait); }
+.progress { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--busy) 18%, transparent); overflow: hidden; }
+.progress > span { display: block; height: 100%; background: var(--busy); border-radius: inherit; transition: width .6s var(--ease); }
+.card { display: flex; flex-direction: column; min-width: 0; }
+.card .progress { margin-top: var(--s2); }
+.card-meta { margin-top: var(--s3); flex: 1; min-width: 0; }
+.card-title { font-size: 0.9375rem; line-height: 1.3; font-weight: 600; }
+.card-title .linkish { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-sub { display: flex; align-items: baseline; gap: var(--s2); margin-top: 3px; font-size: var(--t-sm); color: var(--ink-muted); }
+.card-sub .linkish { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card-sub .year { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.card-action { margin-top: var(--s3); }
+/* NYT Best Sellers: list rank on the cover's top-left corner (the status ribbon owns the right) */
+.rank { position: absolute; left: 8px; top: 8px; z-index: 1; min-width: 28px; padding: 3px 7px; border-radius: 999px; text-align: center;
+  font-size: 0.72rem; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface);
+  box-shadow: 0 1px 3px rgba(15,27,45,.35); }
+/* Top 10: big outlined numerals beside the covers */
+.shelf.top10 { grid-auto-columns: 238px; }
+.t10 { display: flex; align-items: flex-start; }
+.t10-num { flex: none; width: 86px; margin-right: -10px; padding-top: 126px; text-align: right; font-family: var(--font-display);
+  font-weight: 700; font-size: 8.5rem; line-height: .8; letter-spacing: -.06em; font-variant-numeric: lining-nums;
+  color: var(--surface); -webkit-text-stroke: 3px var(--accent); paint-order: stroke fill; user-select: none; }
+.t10 .card { flex: 1; min-width: 0; position: relative; z-index: 1; }
+.t10 .rank { display: none; }
+.t10-num { display: flex; justify-content: flex-end; }
+.t10-num.two { font-size: 7.2rem; letter-spacing: -.14em; padding-top: 140px; }
+@media (max-width: 760px) { .shelf.top10 { grid-auto-columns: 192px; } .t10-num { width: 66px; font-size: 6.4rem; padding-top: 100px; } .t10-num.two { font-size: 5.4rem; padding-top: 112px; } }
+.card-weeks { margin-top: 2px; font-size: var(--t-xs); color: var(--ink-muted); }
+.section-sub { margin-top: 2px; font-size: var(--t-sm); color: var(--ink-muted); }
+.status-pill { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 var(--s2);
+  border-radius: 8px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.status-pill.downloading { color: var(--busy); background: color-mix(in srgb, var(--busy) 10%, transparent); }
+.status-pill.looking { color: var(--wait); background: color-mix(in srgb, var(--wait) 11%, transparent); }
+.status-pill .icon { width: 15px; height: 15px; }
+
+.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: 152px; gap: var(--s5); overflow-x: auto;
+  scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--gutter)); padding: 6px var(--gutter) var(--s4); scrollbar-width: none; }
+.shelf::-webkit-scrollbar { display: none; }
+.shelf > * { scroll-snap-align: start; }
+@media (min-width: 1100px) { .shelf { grid-auto-columns: 164px; } }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s6) var(--s5); }
+@media (max-width: 520px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s4); }
+  .shelf { grid-auto-columns: 132px; gap: var(--s4); } }
+
+/* ---------- people ---------- */
+.people { display: grid; grid-auto-flow: column; grid-auto-columns: 124px; gap: var(--s5); overflow-x: auto;
+  margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter) var(--s3); scrollbar-width: none; scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--gutter); }
+.people::-webkit-scrollbar { display: none; }
+.person { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s2);
+  background: none; border: 0; padding: 0; text-decoration: none; color: inherit; scroll-snap-align: start; }
+.portrait { position: relative; width: 108px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; flex: none;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface)); display: grid; place-items: center;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); transition: transform .25s var(--ease); }
+.portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.portrait .initials { font-family: var(--font-display); font-size: 2rem; color: var(--accent); }
+.person:hover .portrait { transform: scale(1.04); }
+.person-name { font-weight: 600; font-size: 0.9375rem; line-height: 1.25; max-width: 100%; overflow-wrap: anywhere; }
+.person:hover .person-name { text-decoration: underline; text-underline-offset: 3px; }
+.person-sub { font-size: var(--t-sm); color: var(--ink-muted); margin-top: -4px; }
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: var(--s6) var(--s5); }
+.people-grid .portrait { width: 132px; }
+.tag { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 650; padding: 3px 9px;
+  border-radius: 999px; color: var(--brand-gilt-text); background: color-mix(in srgb, var(--brand-gilt) 22%, transparent); }
+.tag .icon { width: 12px; height: 12px; stroke-width: 2.2; }
+
+/* ---------- author page ---------- */
+.author-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s6); align-items: start; margin: var(--s4) 0 var(--s6); }
+.author-head .portrait { width: 168px; }
+.author-head h1 { font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.05; }
+.author-facts { margin-top: var(--s2); color: var(--ink-muted); font-size: 0.9375rem; }
+.bio { margin-top: var(--s4); max-width: 68ch; line-height: 1.65; }
+.bio.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.more-btn { margin-top: 6px; font-weight: 600; font-size: var(--t-sm); color: var(--accent); }
+.follow { margin-top: var(--s5); display: flex; align-items: center; gap: var(--s4); padding: var(--s4); max-width: 560px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.follow-text { flex: 1; font-size: var(--t-sm); color: var(--ink-muted); }
+.follow-text strong { display: block; color: var(--ink); font-size: 0.9375rem; margin-bottom: 2px; }
+.switch { position: relative; width: 46px; height: 28px; border-radius: 999px; border: 0; flex: none; background: var(--line);
+  transition: background-color .2s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s var(--ease); }
+.switch[aria-checked="true"] { background: var(--ok); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+.chips { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.chip { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+  font-size: var(--t-sm); font-weight: 600; color: var(--ink-muted); }
+.chip:hover { color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.chip .n { font-weight: 500; opacity: .75; margin-left: 4px; }
+.notice { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3) var(--s4); border-radius: 12px;
+  font-size: var(--t-sm); background: color-mix(in srgb, var(--busy) 9%, var(--surface)); color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--busy) 22%, transparent); }
+.notice .icon { color: var(--busy); margin-top: 1px; }
+.notice.warn { background: color-mix(in srgb, var(--wait) 10%, var(--surface)); border-color: color-mix(in srgb, var(--wait) 28%, transparent); }
+.notice.warn .icon { color: var(--wait); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- my books ---------- */
+.group + .group { margin-top: var(--s7); }
+.group-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s2); }
+.group-head h2 { font-size: var(--t-xl); }
+.group-head .count { color: var(--ink-muted); font-size: var(--t-sm); font-weight: 600; }
+.group-note { color: var(--ink-muted); font-size: var(--t-sm); margin-bottom: var(--s5); max-width: 60ch; }
+
+/* ---------- empty & error ---------- */
+.empty { display: grid; justify-items: center; text-align: center; gap: var(--s3); padding: var(--s8) var(--s4);
+  border: 1px dashed var(--line); border-radius: var(--r-panel); background: var(--raised); }
+.empty-art { width: 92px; height: 72px; color: var(--ink-muted); opacity: .8; }
+.empty h2 { font-size: var(--t-xl); }
+.empty p { color: var(--ink-muted); max-width: 44ch; }
+.empty .btn { margin-top: var(--s2); }
+
+/* ---------- skeleton ---------- */
+.sk { background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 6px; position: relative; overflow: hidden; }
+.sk::after { content: ""; position: absolute; inset: 0; translate: -100% 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 55%, transparent), transparent);
+  animation: shimmer 1.4s infinite; }
+@keyframes shimmer { to { translate: 100% 0; } }
+.sk-cover { aspect-ratio: 2 / 3; border-radius: var(--r-cover); }
+.sk-line { height: 12px; margin-top: 10px; }
+.sk-hero { height: 340px; border-radius: var(--r-panel); }
+
+/* ---------- dialogs ---------- */
+dialog { border: 0; padding: 0; color: var(--ink); background: var(--surface); border-radius: var(--r-panel);
+  box-shadow: var(--shadow-pop); max-height: calc(100dvh - 48px); width: min(560px, calc(100vw - 32px)); overflow: hidden; }
+dialog::backdrop { background: rgba(10, 16, 22, .55); backdrop-filter: blur(3px); }
+dialog[open] { animation: pop .22s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+.dlg { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s5) var(--s5) var(--s3); }
+.dlg-head h2 { font-size: var(--t-xl); }
+.dlg-body { padding: 0 var(--s5) var(--s5); overflow-y: auto; }
+.dlg-close { position: absolute; top: 14px; right: 14px; z-index: 2; }
+.book-dlg { width: min(940px, calc(100vw - 32px)); }
+.book { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s6); padding: var(--s6); overflow-y: auto;
+  max-height: calc(100dvh - 48px); }
+.book-cover-col { position: sticky; top: 0; align-self: start; }
+.book .cover { box-shadow: 0 2px 3px rgba(15,27,45,.2), 0 24px 40px -16px rgba(15,27,45,.55); }
+.book h2 { font-size: clamp(1.8rem, 3vw, 2.35rem); line-height: 1.08; padding-right: 40px; }
+.book-by { margin-top: var(--s2); font-size: 1.0625rem; color: var(--ink-muted); }
+.book-by .linkish { color: var(--ink); font-weight: 600; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--s3); margin: var(--s5) 0 0;
+  padding: var(--s4) 0; border-block: 1px solid var(--line); }
+.facts div { min-width: 0; }
+.facts dt { font-size: var(--t-xs); color: var(--ink-muted); }
+.facts dd { margin: 2px 0 0; font-weight: 600; font-size: 0.9375rem; }
+.stars { color: var(--brand-gilt-text); letter-spacing: 1px; }
+.genres { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s4); }
+.genre { font-size: 0.8125rem; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-muted); }
+.book-actions { margin-top: var(--s5); display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.book-actions .hint { flex-basis: 100%; font-size: var(--t-sm); color: var(--ink-muted); margin-top: 4px; }
+.book-actions .notice { flex-basis: 100%; }
+.dl-block { flex-basis: 100%; }
+.dl-row { display: flex; justify-content: space-between; font-size: var(--t-sm); font-weight: 600; color: var(--busy); margin-bottom: 8px; }
+.dl-block .progress { height: 6px; }
+.synopsis { margin-top: var(--s6); }
+.synopsis h3 { font-size: var(--t-lg); margin-bottom: var(--s3); }
+.synopsis-text { font-family: var(--font-display); font-size: 1.09rem; line-height: 1.7; max-width: 64ch; }
+.synopsis-text p + p { margin-top: .8em; }
+.synopsis-text.clamped { max-height: 11.5em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 600; font-size: var(--t-sm); }
+.input { height: 44px; padding: 0 var(--s3); border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--surface); width: 100%; }
+.input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-color: transparent; }
+.row { display: flex; gap: var(--s2); }
+.row .input { flex: 1; min-width: 0; }
+.set-section { padding: var(--s5) 0; border-top: 1px solid var(--line); }
+.set-section:first-child { border-top: 0; padding-top: var(--s2); }
+.set-section h3 { font-size: 1.0625rem; font-family: var(--font-ui); font-weight: 650; margin-bottom: var(--s2); }
+.set-section > p { color: var(--ink-muted); font-size: var(--t-sm); margin-bottom: var(--s3); }
+details.help { margin-top: var(--s3); font-size: var(--t-sm); }
+details.help summary { cursor: pointer; font-weight: 600; color: var(--accent); width: fit-content; }
+.steps { margin: var(--s3) 0 0; padding-left: 1.3em; display: grid; gap: 6px; color: var(--ink-muted); }
+.steps strong { color: var(--ink); font-weight: 600; }
+.code { font-family: var(--font-mono); font-size: .85em; padding: 2px 6px; border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); word-break: break-all; }
+.who { display: flex; align-items: center; gap: var(--s3); }
+.who .avatar-btn { cursor: default; margin-left: 0; }
+
+/* ---------- menu & toasts ---------- */
+.menu { position: fixed; z-index: 60; min-width: 220px; padding: 6px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow-pop); animation: pop .14s var(--ease); }
+.menu-label { padding: 8px 10px 6px; font-size: var(--t-xs); color: var(--ink-muted); }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+  background: none; text-align: left; text-decoration: none; font-size: 0.9rem; font-weight: 550; color: var(--ink); }
+.menu-item:hover, .menu-item:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); outline: none; }
+.menu-item .icon { color: var(--ink-muted); }
+.menu-item small { display: block; font-weight: 400; color: var(--ink-muted); font-size: var(--t-xs); }
+.menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.toasts { position: fixed; z-index: 80; inset: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; left: 50%; bottom: var(--s5); translate: -50% 0; display: grid; gap: var(--s2);
+  width: min(440px, calc(100vw - 24px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; gap: var(--s3); align-items: flex-start; padding: 12px 14px; border-radius: 12px;
+  background: var(--hs-hearth); color: var(--hs-hearth-ink); box-shadow: var(--shadow-pop); font-size: 0.9rem; animation: toast-in .25s var(--ease); }
+.toast .icon { margin-top: 1px; color: #9fd3a5; }
+.toast.err .icon { color: var(--hs-hearth-accent); }
+.toast.out { opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) .toast { background: #EEF3FA; color: #1F1B16; }
+:root:not([data-theme="light"]) .toast .icon { color: #2E7034; }
+:root:not([data-theme="light"]) .toast.err .icon { color: #A8321F; }
+}
+:root[data-theme="dark"] .toast { background: #EEF3FA; color: #1F1B16; }
+:root[data-theme="dark"] .toast .icon { color: #2E7034; }
+:root[data-theme="dark"] .toast.err .icon { color: #A8321F; }
+
+/* ---------- sign-in ---------- */
+.signin { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.signin-art { margin: 16px 0 16px 16px; border-radius: var(--r-panel); padding: clamp(32px, 5vw, 64px); display: flex;
+  flex-direction: column; justify-content: space-between; overflow: hidden; }
+.signin-art .brand { font-size: 1.6rem; }
+.signin-art .brand svg { width: 36px; height: 36px; }
+.signin-quote { font-family: var(--font-display); font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.1; font-weight: 600; max-width: 13ch; }
+.signin-foot { color: color-mix(in srgb, var(--brand-cloth-ink) 75%, transparent); font-size: var(--t-sm); max-width: 40ch; }
+.spines { display: flex; align-items: flex-end; gap: 5px; height: 150px; margin: var(--s6) 0 var(--s5); }
+.spines span { width: 26px; border-radius: 2px 2px 0 0; box-shadow: inset -3px 0 0 rgba(0,0,0,.18), inset 2px 0 0 rgba(255,255,255,.12); }
+.spines-base { height: 3px; background: color-mix(in srgb, var(--hs-glow) 60%, transparent); border-radius: 2px; margin-top: -1px; }
+.signin-form-wrap { display: grid; place-items: center; padding: var(--s6) var(--gutter); }
+.signin-form { width: min(380px, 100%); display: grid; gap: var(--s4); }
+.signin-form h1 { font-size: var(--t-2xl); line-height: 1.1; }
+.signin-form .sub { color: var(--ink-muted); margin-top: -6px; }
+.form-error { color: var(--danger); font-size: var(--t-sm); font-weight: 550; min-height: 1.3em; }
+
+/* ---------- mobile tab bar ---------- */
+.tabbar { display: none; }
+@media (max-width: 760px) {
+  :root { --header-h: auto; }
+  .topbar-in { flex-wrap: wrap; gap: var(--s3); padding-top: 10px; padding-bottom: 10px; }
+  .tabs { display: none; }
+  .search { order: 3; width: 100%; margin-left: 0; }
+  .avatar-btn { margin-left: auto; width: 36px; height: 36px; }
+  .brand { font-size: 1.3rem; }
+  main { padding-bottom: calc(var(--tabbar-h) + var(--s7) + env(safe-area-inset-bottom)); padding-top: var(--s4); }
+  .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; z-index: 30; left: 0; right: 0; bottom: 0;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--line); }
+  .tabbar a { display: grid; place-items: center; align-content: center; gap: 3px; text-decoration: none; font-size: 0.72rem;
+    font-weight: 600; color: var(--ink-muted); }
+  .tabbar a .icon { width: 22px; height: 22px; }
+  .tabbar a[aria-current="page"] { color: var(--accent); }
+  .toasts { bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+  .hero { grid-template-columns: 1fr; min-height: 0; gap: var(--s5); padding: 30px 26px 30px; }
+  .cloth::before { inset: 7px; }
+  .feature { justify-content: flex-start; gap: var(--s4); }
+  .fan { width: 96px; margin-right: 16px; }
+  .hero-stats { margin-top: var(--s5); gap: var(--s2); }
+  .stat { padding: 6px 14px 6px 10px; gap: 8px; font-size: 0.8125rem; }
+  .stat b { font-size: 1.15rem; }
+  .feature-title { font-size: 1.3rem; }
+  .page-title { font-size: var(--t-xl); }
+  .section { margin-top: var(--s6); }
+  .section-title { font-size: var(--t-lg); }
+  .author-head { grid-template-columns: 1fr; gap: var(--s4); justify-items: start; }
+  .author-head .portrait { width: 112px; }
+  .people { grid-auto-columns: 104px; gap: var(--s4); }
+  .portrait { width: 92px; }
+  .people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .people-grid .portrait { width: 112px; }
+  dialog { width: 100vw; max-width: 100vw; max-height: 94dvh; margin: auto 0 0; border-radius: 20px 20px 0 0; }
+  dialog[open] { animation: sheet .28s var(--ease); }
+  .dlg { max-height: 94dvh; }
+  .book-dlg { width: 100vw; }
+  .book { grid-template-columns: 1fr; padding: var(--s6) var(--s5) calc(var(--s6) + env(safe-area-inset-bottom)); gap: var(--s5); max-height: 94dvh; }
+  .book-cover-col { position: static; width: 150px; }
+  .book h2 { font-size: 1.75rem; }
+  .signin { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .signin-art { margin: 10px; min-height: 0; padding: 28px; }
+  .signin-art .spines, .signin-art .spines-base { display: none; }
+  .signin-form-wrap { place-items: start center; padding-top: var(--s6); }
+  .signin-quote { font-size: 1.9rem; margin-top: var(--s6); }
+  .signin-foot { margin-top: var(--s4); }
+}
+@keyframes sheet { from { transform: translateY(40px); opacity: .4; } }
+
+/* ---------- shared form bits (v0.1) ---------- */
+select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; cursor: pointer; color: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355657A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 9.5 5.5 5.5 5.5-5.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 16px; }
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A3B1C6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 9.5 5.5 5.5 5.5-5.5'/%3E%3C/svg%3E"); }
+}
+:root[data-theme="dark"] select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A3B1C6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 9.5 5.5 5.5 5.5-5.5'/%3E%3C/svg%3E"); }
+.input[readonly] { background: var(--raised); color: var(--ink-muted); }
+.input::placeholder { color: color-mix(in srgb, var(--ink-muted) 80%, transparent); }
+.help-text { font-size: var(--t-xs); color: var(--ink-muted); line-height: 1.45; }
+.notice.err { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.notice.err .icon { color: var(--danger); }
+.notice.ok { background: color-mix(in srgb, var(--ok) 9%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 26%, transparent); }
+.notice.ok .icon { color: var(--ok); }
+.notice a, .notice .linkish { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.btn-danger-solid { background: var(--danger); color: var(--on-status); }
+.btn-danger-solid:hover { background: color-mix(in srgb, var(--danger) 88%, var(--ink)); }
+.avatar-btn { position: relative; }
+.avatar-dot { position: absolute; top: -2px; right: -2px; width: 13px; height: 13px; border-radius: 50%; background: var(--wait);
+  border: 2px solid var(--bg); }
+.avatar-dot.error { background: var(--danger); }
+.dlg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+#dlg-ask { width: min(440px, calc(100vw - 32px)); }
+.ask-text { color: var(--ink-muted); }
+.pw-grid { display: grid; gap: var(--s3); }
+.sender-help { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px var(--s2); margin-top: var(--s3);
+  font-size: var(--t-sm); color: var(--ink-muted); }
+.sender-help > .icon { margin-top: 2px; }
+.sender-help .btn { grid-column: 2; justify-self: start; margin-left: calc(-1 * var(--s3)); }
+
+/* ---------- sign-in & first-run setup (v0.1) ---------- */
+.signin-fields { display: grid; gap: var(--s4); }
+.signin-form .kicker { font-size: var(--t-sm); font-weight: 650; color: var(--accent); margin-bottom: 6px; }
+.signin-form .field .help-text { margin-top: -2px; }
+.or { display: flex; align-items: center; gap: var(--s3); color: var(--ink-muted); font-size: var(--t-sm); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.btn-provider { min-height: 46px; background: var(--surface); border-color: var(--line); color: var(--ink); font-size: 0.9375rem; }
+.btn-provider:hover { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
+.btn-provider svg { width: 18px; height: 18px; }
+.btn-provider span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.si-providers { display: grid; gap: var(--s3); }
+.si-providers:not(:has(a:not([hidden]))) { display: none; }
+
+/* ---------- My Books toolbar & list view (v0.1) ---------- */
+.lib-tools { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s6);
+  padding: var(--s3); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.tb-filter { position: relative; flex: 1 1 220px; min-width: 180px; }
+.tb-filter .icon { position: absolute; left: 12px; bottom: 11px; color: var(--ink-muted); pointer-events: none; }
+.tb-filter .input { height: 40px; padding-left: 38px; font-size: 0.9375rem; }
+.tb-field { display: grid; gap: 4px; font-size: var(--t-xs); font-weight: 650; color: var(--ink-muted); }
+.tb-field .input { height: 40px; min-width: 148px; font-size: var(--t-sm); font-weight: 550; }
+.seg { display: inline-flex; height: 40px; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; flex: none; }
+.seg button { display: grid; place-items: center; width: 42px; border: 0; background: var(--surface); color: var(--ink-muted); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.lib-count { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s5); color: var(--ink-muted); font-size: var(--t-sm); font-weight: 600; }
+.group.by-author + .group.by-author { margin-top: var(--s6); }
+.author-groups { display: flex; flex-wrap: wrap; gap: var(--s6) var(--s6); align-items: flex-start; }
+.author-groups .group.by-author, .author-groups .group.by-author + .group.by-author { margin: 0; max-width: 100%; }
+.author-groups .grid { display: flex; flex-wrap: wrap; gap: var(--s5); }
+.author-groups .grid > .card { width: 150px; }
+.group.by-author .group-head { padding-bottom: var(--s2); margin-bottom: var(--s4); border-bottom: 1px solid var(--line); }
+.group.by-author .group-head h2 { font-size: var(--t-lg); }
+.blist { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.lrow { display: grid; grid-template-columns: 44px minmax(0, 2.6fr) 56px 84px minmax(0, 1.3fr) 64px 132px; gap: var(--s4);
+  align-items: center; padding: 10px var(--s4); border-top: 1px solid var(--line); font-size: var(--t-sm); }
+.lrow:first-child { border-top: 0; }
+.lrow.lhead { padding-block: 10px; font-size: var(--t-xs); font-weight: 650; color: var(--ink-muted); background: var(--raised); }
+.lrow .cover { width: 44px; box-shadow: 0 1px 1px rgba(15,27,45,.18), 0 3px 8px -4px rgba(15,27,45,.4); }
+.lrow .ph { padding: 0; } .lrow .ph-t, .lrow .ph-a { display: none; }
+.lrow .card-title { font-size: 0.9375rem; }
+.lrow .card-title .linkish { -webkit-line-clamp: 1; }
+.lsub { color: var(--ink-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lmeta { display: none; }
+.lc { color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc .stars { letter-spacing: 0; }
+.fmt { display: inline-block; font-size: 0.68rem; font-weight: 700; letter-spacing: .05em; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--line); color: var(--ink-muted); }
+.lact .status-pill { min-height: 34px; }
+
+/* ---------- admin settings (v0.1) ---------- */
+.admin { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s6); align-items: start; }
+.admin-nav { position: sticky; top: calc(var(--header-h) + var(--s5)); display: grid; gap: 2px; }
+.admin-nav a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; text-decoration: none;
+  color: var(--ink-muted); font-weight: 550; font-size: 0.9375rem; }
+.admin-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.admin-nav a[aria-current="page"] { color: var(--ink); font-weight: 650; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.admin-nav a[aria-current="page"] .icon { color: var(--accent); }
+.nav-dot { width: 8px; height: 8px; border-radius: 50%; margin-left: auto; background: var(--wait); flex: none; }
+.nav-dot.error { background: var(--danger); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s6); min-width: 0; }
+.panel-head h2 { font-size: var(--t-xl); line-height: 1.2; }
+.panel-sub { color: var(--ink-muted); margin-top: 6px; max-width: 64ch; }
+.fgroup { display: grid; gap: var(--s4); padding: var(--s5) 0; border-top: 1px solid var(--line); }
+.panel-head + .fgroup { margin-top: var(--s5); }
+.fgroup > h3 { font-size: 1.0625rem; font-family: var(--font-ui); font-weight: 650; }
+.fgroup > h3 + p { color: var(--ink-muted); font-size: var(--t-sm); margin-top: calc(-1 * var(--s3)); max-width: 64ch; }
+.fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.fgrid .full { grid-column: 1 / -1; }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); }
+.toggle-row strong { display: block; font-size: 0.9375rem; }
+.toggle-row small { display: block; color: var(--ink-muted); font-size: var(--t-sm); margin-top: 2px; max-width: 60ch; }
+.sub-fields { display: grid; gap: var(--s4); padding-left: var(--s4); border-left: 2px solid var(--line); }
+.test-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); }
+.test-result { display: inline-flex; align-items: flex-start; gap: 6px; font-size: var(--t-sm); font-weight: 600; }
+.test-result .icon { width: 16px; height: 16px; margin-top: 2px; }
+.test-result.ok { color: var(--hs-success); }
+.test-result.fail { color: var(--danger); }
+.test-result.busy { color: var(--ink-muted); }
+.panel-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.panel-actions .help-text { font-size: var(--t-sm); }
+.health { display: grid; gap: var(--s2); margin-bottom: var(--s5); }
+.steps.tight { margin-top: 0; }
+.link-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.utable { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.utable th { text-align: left; font-size: var(--t-xs); font-weight: 650; color: var(--ink-muted); padding: 0 var(--s3) var(--s2); border-bottom: 1px solid var(--line); }
+.utable td { padding: var(--s3); border-bottom: 1px solid var(--line); vertical-align: middle; }
+.utable tr:last-child td { border-bottom: 0; }
+.utable th:first-child, .utable td:first-child { padding-left: 0; }
+.utable th:last-child, .utable td:last-child { padding-right: 0; text-align: right; }
+.u-name { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.u-name .avatar-btn { width: 34px; height: 34px; font-size: 0.8rem; cursor: default; margin-left: 0; }
+.u-name strong { display: block; font-size: 0.9375rem; }
+.u-name small { display: block; color: var(--ink-muted); overflow-wrap: anywhere; }
+.u-actions { display: inline-flex; gap: var(--s2); justify-content: flex-end; flex-wrap: wrap; }
+.src { display: inline-flex; align-items: center; font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.src.local { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.src.emby { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.src.google { color: var(--brand-gilt-text); background: color-mix(in srgb, var(--brand-gilt-text) 13%, transparent); }
+/* tones are mixed toward --ink so the text keeps its contrast in light and dark */
+.src.jellyfin { color: color-mix(in srgb, var(--tone-3) 75%, var(--ink)); background: color-mix(in srgb, var(--tone-3) 14%, transparent); }
+.src.plex { color: color-mix(in srgb, var(--tone-1) 80%, var(--ink)); background: color-mix(in srgb, var(--tone-1) 13%, transparent); }
+.src.oidc { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.pcards { gap: var(--s4); }
+.pcard { display: grid; gap: var(--s4); padding: var(--s4) var(--s5); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pcard .notice { font-size: var(--t-sm); }
+.pcard-title { font-size: 0.9375rem; font-family: var(--font-ui); font-weight: 650; }
+.pcard-title .opt { font-weight: 400; color: var(--ink-muted); }
+.pcard-title + .help-text { margin-top: calc(-1 * var(--s3)); font-size: var(--t-sm); }
+.pcard .notice code { font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.you { font-size: 0.72rem; font-weight: 650; color: var(--ink-muted); margin-left: 6px; }
+.switch[disabled] { opacity: .5; cursor: not-allowed; }
+.about-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s5); margin: 0; font-size: 0.9375rem; }
+.about-dl dt { color: var(--ink-muted); }
+.about-dl dd { margin: 0; font-weight: 600; }
+
+@media (max-width: 760px) {
+  .lib-tools { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+  .tb-filter { grid-column: 1 / -1; min-width: 0; }
+  .tb-field .input { min-width: 0; width: 100%; }
+  .lib-tools .seg { grid-column: 1 / -1; justify-self: start; }
+  .author-groups { gap: var(--s5) var(--s4); }
+  .author-groups .grid { gap: var(--s4); }
+  .author-groups .grid > .card { width: calc((100vw - 2 * var(--gutter) - var(--s4)) / 2); }
+  .lrow { grid-template-columns: 44px minmax(0, 1fr) 104px; gap: var(--s3); padding: 10px var(--s3); }
+  .lrow.lhead { display: none; }
+  .lrow .lc { display: none; }
+  .lmeta { display: block; color: var(--ink-muted); font-size: var(--t-xs); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lact .btn, .lact .status-pill { font-size: 0.75rem; }
+  .admin { grid-template-columns: 1fr; gap: var(--s4); }
+  .admin-nav { position: static; display: flex; gap: var(--s2); overflow-x: auto; margin: 0 calc(-1 * var(--gutter));
+    padding: 2px var(--gutter) 4px; scrollbar-width: none; }
+  .admin-nav::-webkit-scrollbar { display: none; }
+  .admin-nav a { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--surface); font-size: var(--t-sm); }
+  .admin-nav a .icon { display: none; }
+  .nav-dot { margin-left: 2px; }
+  .panel { padding: var(--s5) var(--s4); border-radius: 14px; }
+  .fgrid { grid-template-columns: 1fr; }
+  .pcard { padding: var(--s4); }
+  .sub-fields { padding-left: var(--s3); }
+  .utable thead { display: none; }
+  .utable, .utable tbody, .utable tr, .utable td { display: block; }
+  .utable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); padding: var(--s4) 0; border-bottom: 1px solid var(--line); }
+  .utable tr:last-child { border-bottom: 0; }
+  .utable td { padding: 0 !important; border: 0; text-align: left !important; }
+  .utable td.u-c-name { grid-column: 1 / -1; }
+  .utable td.u-c-user { display: none; }
+  .utable td.u-c-admin { display: flex; align-items: center; gap: var(--s2); justify-self: end; }
+  .utable td.u-c-admin::before { content: "Admin"; font-size: var(--t-xs); color: var(--ink-muted); font-weight: 650; }
+  .utable td.u-c-act { grid-column: 1 / -1; }
+  .u-actions { justify-content: flex-start; }
+}
+@media (max-width: 400px) { .hero h1 { font-size: 2rem; } .feature-text { max-width: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .sk::after { display: none; }
+}
+</style>
+</head>
+<body>
+<!-- SVG sprite: logo mark (swap the <symbol id="logo-mark"> to rebrand) + UI icons -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo-mark" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="15" fill="#2456A6"/>
+  <path d="M12.5 31 L32 14 L51.5 31" fill="none" stroke="#F5F8FC" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="17.5" y="31" width="7" height="16.5" rx="1.5" fill="#F5F8FC"/>
+  <rect x="17.5" y="35" width="7" height="2" fill="#2456A6"/>
+  <rect x="26.5" y="26" width="7.5" height="21.5" rx="1.5" fill="#8EC1FF"/>
+  <rect x="26.5" y="30" width="7.5" height="2" fill="#2456A6" opacity=".35"/>
+  <g transform="rotate(-20 46 47.5)"><rect x="39" y="31.5" width="7" height="16" rx="1.5" fill="#F5F8FC"/>
+  <rect x="39" y="35.5" width="7" height="2" fill="#2456A6"/></g>
+  <rect x="12.5" y="47.5" width="39" height="4.5" rx="2.25" fill="#F5F8FC"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></symbol>
+  <symbol id="i-kindle" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8.5 6.5h7M8.5 9.5h7M8.5 12.5h4.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-kobo" viewBox="0 0 24 24"><rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><rect x="7.5" y="5.5" width="9" height="11" rx=".8"/><circle cx="12" cy="19" r=".6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.8c2 .7 3.2 2.5 3.5 5.2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.3v.2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.4L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.4L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M18.5 4.5 21 7"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.7v.2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 3 7.9 7 9.5 4-1.6 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><rect x="3.5" y="5" width="3" height="3" rx=".6"/><rect x="3.5" y="10.5" width="3" height="3" rx=".6"/><rect x="3.5" y="16" width="3" height="3" rx=".6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-empty" viewBox="0 0 92 72"><path d="M8 66h76" stroke-width="2"/><rect x="14" y="22" width="12" height="44" rx="1.5"/><rect x="28" y="14" width="10" height="52" rx="1.5"/><path d="m44 30 9-2.2 9 37.6-9 2.2z"/><rect x="66" y="26" width="12" height="40" rx="1.5" stroke-dasharray="3 3"/></symbol>
+</svg>
+
+<!-- ============ SIGN-IN ============ -->
+<div id="signin" class="signin" hidden>
+  <section class="signin-art cloth on-cloth" aria-hidden="true">
+    <span class="brand"><svg><use href="#logo-mark"/></svg><span data-brand="name"></span></span>
+    <div>
+      <p class="signin-quote">Every book in the house, on every reader in the house.</p>
+      <div class="spines" id="spines"></div>
+      <div class="spines-base"></div>
+    </div>
+    <p class="signin-foot" data-brand="tagline"></p>
+  </section>
+  <div class="signin-form-wrap">
+    <div class="signin-form" id="signin-box">
+      <h1 class="display">Sign in</h1>
+      <p class="sub" id="si-sub">Use your account.</p>
+      <div class="notice err" id="si-notice" role="alert" hidden></div>
+      <form class="signin-fields" id="signin-form" novalidate>
+        <div class="field"><label for="si-user">Username</label>
+          <input class="input" id="si-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div class="field"><label for="si-pass">Password</label>
+          <input class="input" id="si-pass" name="password" type="password" autocomplete="current-password"></div>
+        <p class="form-error" id="si-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" style="min-height:46px" type="submit">Sign in</button>
+      </form>
+      <div class="or" id="si-or" hidden>or</div>
+      <div class="si-providers" id="si-providers">
+        <a class="btn btn-provider btn-block" id="si-plex" href="/auth/plex/login" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#E5A00D" d="M5.2 2h6.6l7 10-7 10H5.2l7-10z"/></svg>
+          <span>Continue with Plex</span></a>
+        <a class="btn btn-provider btn-google btn-block" id="si-google" href="/auth/google/login" hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          <span>Continue with Google</span></a>
+        <a class="btn btn-provider btn-block" id="si-oidc" href="/auth/oidc/login" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>
+          <span id="si-oidc-label">Continue with single sign-on</span></a>
+      </div>
+    </div>
+    <form class="signin-form" id="setup-form" novalidate hidden>
+      <div><p class="kicker">First-time setup</p>
+        <h1 class="display">Create the admin account</h1></div>
+      <p class="sub">This is the account that manages <span data-brand="name"></span>: sign-in options, book services, email and users. You can add everyone else afterwards.</p>
+      <div class="field"><label for="su-name">Your name <span style="font-weight:400;color:var(--ink-muted)">(optional)</span></label>
+        <input class="input" id="su-name" autocomplete="name" placeholder="Shown around the app"></div>
+      <div class="field"><label for="su-user">Username</label>
+        <input class="input" id="su-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+      <div class="field"><label for="su-pass">Password</label>
+        <input class="input" id="su-pass" type="password" autocomplete="new-password" aria-describedby="su-pass-h" required>
+        <p class="help-text" id="su-pass-h">At least 8 characters.</p></div>
+      <div class="field"><label for="su-pass2">Confirm password</label>
+        <input class="input" id="su-pass2" type="password" autocomplete="new-password" required></div>
+      <p class="form-error" id="su-error" role="alert"></p>
+      <button class="btn btn-primary btn-block" style="min-height:46px" type="submit">Create admin account</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="#/discover" aria-label="Home"><svg aria-hidden="true"><use href="#logo-mark"/></svg><span data-brand="name"></span></a>
+      <nav class="tabs" aria-label="Main">
+        <a class="tab" href="#/discover" data-tab="discover">Discover</a>
+        <a class="tab" href="#/books" data-tab="books">My Books</a>
+        <a class="tab" href="#/authors" data-tab="authors">Authors</a>
+      </nav>
+      <form class="search" role="search" id="search-form">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" id="q" placeholder="Search titles or authors" aria-label="Search books and authors" autocomplete="off" enterkeyhint="search">
+      </form>
+      <button class="avatar-btn" id="account-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Account and settings">?</button>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/discover" data-tab="discover"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg>Discover</a>
+    <a href="#/books" data-tab="books"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>My Books</a>
+    <a href="#/authors" data-tab="authors"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Authors</a>
+  </nav>
+</div>
+
+<dialog id="dlg-book" class="book-dlg" aria-labelledby="book-title"></dialog>
+<dialog id="dlg-settings" aria-labelledby="set-title"></dialog>
+<dialog id="dlg-kobo" aria-labelledby="kobo-title"></dialog>
+<dialog id="dlg-ask" aria-labelledby="ask-title"></dialog>
+<div id="menu" class="menu" role="menu" hidden></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite" popover="manual"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   BRAND (edit name/tagline here; colors/fonts are CSS tokens at the top)
+   ===================================================================== */
+const BRAND = { name: "Readhaus", tagline: "Your household's library, at home." };
+
+/* ---------- tiny helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (id, cls = "icon") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const num = (n) => Number(n || 0).toLocaleString();
+const clampPct = (p) => Math.max(0, Math.min(100, Math.round(Number(p) || 0)));
+
+/** Only allow http(s), protocol-relative, same-origin relative and data:image URLs. */
+function safeUrl(u) {
+  u = String(u || "").trim();
+  if (!u) return "";
+  if (/^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(u)) return u;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return /^https?:/i.test(u) ? u : "";
+  return u;
+}
+/** Descriptions arrive as HTML from external APIs: reduce to plain text (never executed, never injected). */
+function plainText(s) {
+  if (!s) return "";
+  const marked = String(s).replace(/<\s*br\s*\/?>/gi, "\n").replace(/<\/\s*(p|div|li|h[1-6]|blockquote)\s*>/gi, "\n\n");
+  const doc = new DOMParser().parseFromString(marked, "text/html");
+  doc.querySelectorAll("script,style,template,noscript").forEach((n) => n.remove());
+  return (doc.body.textContent || "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+const paragraphs = (t) => t.split(/\n\s*\n/).map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
+function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
+const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+/* ---------- API ---------- */
+class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+async function api(method, path, body) {
+  const opt = { method, credentials: "same-origin", headers: { Accept: "application/json" } };
+  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  let res;
+  try { res = await fetch(path, opt); } catch { throw new ApiError("Can't reach the server. Check your connection and try again.", 0); }
+  let data = null;
+  try { data = await res.json(); } catch { /* empty body */ }
+  if (res.status === 401 && path !== "/api/login" && path !== "/api/setup") { showSignIn(); throw new ApiError("Sign in to continue.", 401); }
+  if (!res.ok) throw new ApiError((data && data.detail) || `Something went wrong (error ${res.status}).`, res.status);
+  return data;
+}
+
+/* ---------- state ---------- */
+const S = { me: null, status: null, health: [], books: new Map(), view: null, timer: null, detailTimer: null, token: 0, authorFilter: "all",
+  lastFocus: null, libList: [], libPrefs: null, adm: { section: "signin", settings: null, options: null, optionsErr: "", users: null, dirty: false } };
+const keyOf = (b) => (b.foreignId ? "f:" + b.foreignId : "l:" + (b.id ?? b.libraryId));
+function remember(b) {
+  const k = keyOf(b);
+  const prev = S.books.get(k);
+  const merged = prev ? Object.assign(prev, b) : b;
+  if (merged.libraryId && !merged.id) merged.id = merged.libraryId;
+  S.books.set(k, merged);
+  return merged;
+}
+const rememberAll = (list) => (list || []).map(remember);
+
+/* ---------- toasts ---------- */
+function toast(msg, kind = "ok") {
+  const el = document.createElement("div");
+  el.className = "toast" + (kind === "err" ? " err" : "");
+  el.innerHTML = icon(kind === "err" ? "alert" : "check") + `<span>${esc(msg)}</span>`;
+  const box = $("#toasts");
+  box.append(el);
+  // Top layer: re-show so toasts sit above any open modal dialog.
+  if (box.showPopover) { try { if (box.matches(":popover-open")) box.hidePopover(); box.showPopover(); } catch { /* older browsers */ } }
+  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 250); }, kind === "err" ? 6000 : 4200);
+}
+
+/* ---------- covers / avatars ---------- */
+function coverInner(b) {
+  const tone = hash(b.title || b.foreignId) % 6;
+  const src = safeUrl(b.image);
+  return `<span class="ph tone-${tone}" aria-hidden="true"><span class="ph-t">${esc(b.title)}</span><span class="ph-a">${esc(b.author)}</span></span>`
+    + (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">` : "");
+}
+function portrait(name, image) {
+  const src = safeUrl(image);
+  return `<span class="portrait" aria-hidden="true"><span class="initials">${esc(initials(name))}</span>${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ""}</span>`;
+}
+// Broken images fall back to the typographic placeholder underneath.
+document.addEventListener("error", (e) => { if (e.target.tagName === "IMG") e.target.remove(); }, true);
+
+/* ---------- book card ---------- */
+const STATE_LABEL = { ready: "Ready", downloading: "Downloading", looking: "Waiting for release", get: "" };
+function badge(b) {
+  if (b.state === "ready") return `<span class="badge ready">${icon("check")}<span class="sr-only">Ready</span></span>`;
+  if (b.state === "downloading") return `<span class="badge downloading">${icon("down")}<span class="sr-only">Downloading</span></span>`;
+  if (b.state === "looking") return `<span class="badge looking">${icon("clock")}<span class="sr-only">Waiting for release</span></span>`;
+  return "";
+}
+function progressBar(b) {
+  const p = clampPct(b.progress);
+  return `<div class="progress" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>`;
+}
+function cardAction(b, k) {
+  const t = esc(b.title);
+  switch (b.state) {
+    case "ready": return `<button class="btn btn-primary btn-sm btn-block" data-action="read-menu" data-key="${esc(k)}" aria-haspopup="menu" aria-expanded="false" aria-label="Read or send ${t}">Read${icon("chev")}</button>`;
+    case "downloading": return `<div class="status-pill downloading">${icon("down")}Downloading ${clampPct(b.progress)}%</div>`;
+    case "looking": return `<div class="status-pill looking">${icon("clock")}Waiting for release</div>`;
+    default: return `<button class="btn btn-quiet btn-sm btn-block" data-action="get" data-key="${esc(k)}" aria-label="Get ${t}">${icon("plus")}Get book</button>`;
+  }
+}
+function card(b) {
+  b = remember(b);
+  const k = esc(keyOf(b));
+  const rank = Math.trunc(Number(b.rank) || 0), weeks = Math.trunc(Number(b.weeks) || 0);  // NYT Best Sellers only
+  return `<article class="card" data-card="${k}">
+    <button class="cover" data-action="open" data-key="${k}" tabindex="-1" aria-hidden="true">${coverInner(b)}${rank > 0 ? `<span class="rank">#${rank}</span>` : ""}${badge(b)}</button>
+    ${b.state === "downloading" ? progressBar(b) : ""}
+    <div class="card-meta">
+      <h3 class="card-title">${rank > 0 ? `<span class="sr-only">Number ${rank}: </span>` : ""}<button class="linkish" data-action="open" data-key="${k}">${esc(b.title)}</button></h3>
+      <p class="card-sub">${b.author ? `<button class="linkish" data-action="author" data-key="${k}">${esc(b.author)}</button>` : ""}${b.year ? `<span class="year">${esc(b.year)}</span>` : ""}</p>
+      ${weeks > 1 ? `<p class="card-weeks">${weeks} weeks on the list</p>` : ""}
+    </div>
+    <div class="card-action">${cardAction(b, keyOf(b))}</div>
+  </article>`;
+}
+/** Re-render every card for one book in place, keeping keyboard focus. */
+function refreshCards(k) {
+  const b = S.books.get(k);
+  if (!b) return;
+  $$(`[data-card="${CSS.escape(k)}"]`).forEach((el) => {
+    const hadFocus = el.contains(document.activeElement);
+    const tmp = document.createElement("div");
+    tmp.innerHTML = el.dataset.kind === "row" ? listRow(b) : card(b);
+    const fresh = tmp.firstElementChild;
+    el.replaceWith(fresh);
+    if (hadFocus) (fresh.querySelector(".card-action button") || fresh.querySelector(".card-title button")).focus();
+  });
+  if (S.view === "discover") renderFeatureCta();
+}
+
+/* ---------- skeletons / empty / error ---------- */
+const skCards = (n) => Array.from({ length: n }, () => `<div aria-hidden="true"><div class="sk sk-cover"></div><div class="sk sk-line" style="width:85%"></div><div class="sk sk-line" style="width:55%"></div></div>`).join("");
+function emptyState(title, text, cta = "") {
+  return `<div class="empty"><svg class="empty-art" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-empty"/></svg>
+    <h2 class="display">${esc(title)}</h2><p>${esc(text)}</p>${cta}</div>`;
+}
+function errorState(err, retry) {
+  return `<div class="empty"><svg class="empty-art" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-empty"/></svg>
+    <h2 class="display">This page didn't load</h2><p>${esc(err.message)}</p>
+    <button class="btn btn-quiet" data-action="retry">${icon("refresh")}Try again</button></div>`;
+}
+
+/* ---------- polling ---------- */
+function poll(fn, ms) {
+  clearTimeout(S.timer);
+  const token = S.token;
+  S.timer = setTimeout(() => { if (token === S.token) fn(); }, ms);
+}
+function stopPolling() { clearTimeout(S.timer); S.timer = null; }
+
+/* ---------- router ---------- */
+const main = () => $("#main");
+function parseHash() {
+  const h = location.hash.replace(/^#\/?/, "");
+  const [path, query = ""] = h.split("?");
+  const parts = path.split("/").filter(Boolean);
+  return { name: parts[0] || "discover", arg: parts[1], q: new URLSearchParams(query).get("q") || "" };
+}
+function route(opts = {}) {
+  if (!S.me) return;
+  stopPolling();
+  S.token++;
+  closeMenu();
+  const r = parseHash();
+  S.view = r.name;
+  const tabFor = { discover: "discover", books: "books", authors: "authors", author: "authors" }[r.name];
+  document.body.dataset.view = r.name;
+  document.title = BRAND.name;
+  $$("[data-tab]").forEach((a) => (a.dataset.tab === tabFor ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  if (r.name !== "search") $("#q").value = "";
+  if (!opts.keepScroll) window.scrollTo(0, 0);
+  const views = { discover: viewDiscover, books: viewBooks, authors: viewAuthors, author: () => viewAuthor(r.arg), search: () => viewSearch(r.q),
+    admin: () => viewAdmin(r.arg) };
+  (views[r.name] || viewDiscover)();
+  if (opts.focus) main().focus({ preventScroll: true });
+}
+window.addEventListener("hashchange", () => route({ focus: true }));
+const go = (h) => { if (location.hash === h) route({ focus: true }); else location.hash = h; };
+
+/* ---------- Discover ---------- */
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? "Up late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+let FEATURED = null;
+function renderFeatureCta() {
+  const el = $("#feature-cta");
+  if (!el || !FEATURED) return;
+  const b = S.books.get(FEATURED);
+  if (b.state === "get") el.innerHTML = `<button class="btn btn-primary" data-action="get" data-key="${esc(FEATURED)}">${icon("plus")}Get this book</button>`;
+  else if (b.state === "ready") el.innerHTML = `<button class="btn btn-primary" data-action="read-menu" data-key="${esc(FEATURED)}" aria-haspopup="menu" aria-expanded="false">Read${icon("chev")}</button>`;
+  else el.innerHTML = cardAction(b, FEATURED).replace("status-pill", "status-pill").replace(/class="status-pill/, 'style="display:inline-flex" class="status-pill');
+}
+async function viewDiscover() {
+  const token = S.token;
+  main().innerHTML = `<h1 class="sr-only">Discover</h1><div class="sk sk-hero" aria-hidden="true"></div>
+    ${[1, 2].map(() => `<section class="section"><div class="sk" style="height:22px;width:220px;margin-bottom:18px"></div><div class="shelf">${skCards(8)}</div></section>`).join("")}`;
+  main().setAttribute("aria-busy", "true");
+  try {
+    const [d, lib] = await Promise.all([api("GET", "/api/discover"), api("GET", "/api/library").catch(() => [])]);
+    if (token !== S.token) return;
+    const ready = lib.filter((b) => b.state === "ready").length;
+    const onWay = lib.filter((b) => b.state === "downloading" || b.state === "looking").length;
+    const sections = (d.sections || []).filter((s) => s.books && s.books.length);
+    sections.forEach((s) => rememberAll(s.books));
+    const top = sections[0] ? sections[0].books.slice(0, 3).map(remember) : [];
+    FEATURED = top[0] ? keyOf(top[0]) : null;
+    const first = (S.me.name || "").split(/\s+/)[0];
+    const lede = ready ? `${ready === 1 ? "One book is" : ready + " books are"} ready on your shelf${onWay ? `, and ${onWay} more ${onWay === 1 ? "is" : "are"} on the way` : ""}.`
+      : onWay ? `${onWay === 1 ? "One book is" : onWay + " books are"} on the way to your shelf.` : "Find something good, and it'll be waiting on every reader in the house.";
+    const f = top[0];
+    const hero = `<section class="hero cloth on-cloth" aria-labelledby="hello">
+      <div>
+        <h1 id="hello" class="display">${esc(greeting())}${first ? ", " + esc(first) : ""}.</h1>
+        ${ready || onWay ? "" : `<p class="hero-lede">${esc(lede)}</p>`}
+        <div class="hero-stats">
+          <a class="stat" href="#/books"><span class="dot" aria-hidden="true"></span><b>${ready}</b>ready to read</a>
+          <a class="stat" href="#/books"><span class="dot busy" aria-hidden="true"></span><b>${onWay}</b>on the way</a>
+        </div>
+      </div>
+      ${f ? `<div class="feature">
+        <div class="fan" aria-hidden="true">${top.slice().reverse().map((b) => `<div class="cv">${coverInner(b)}</div>`).join("")}</div>
+        <div class="feature-text">
+          <p class="feature-kicker">Most popular this month</p>
+          <h2 class="feature-title display"><button class="linkish" data-action="open" data-key="${esc(FEATURED)}">${esc(f.title)}</button></h2>
+          <p class="feature-author">${esc(f.author)}${f.year ? `, ${esc(f.year)}` : ""}</p>
+          <div class="feature-cta" id="feature-cta"></div>
+        </div></div>` : ""}
+    </section>`;
+    const sectionNote = (s) => s.note || ({ hardcover: "From Hardcover", openlibrary: "From Open Library", nyt: "From The New York Times" }[s.source] || "");
+    const shelf = (s, i) => `<section class="section" aria-labelledby="sh-${i}">
+      <div class="section-head"><div><h2 class="section-title display" id="sh-${i}">${esc(s.title)}</h2>${sectionNote(s) ? `<p class="section-sub">${esc(sectionNote(s))}</p>` : ""}</div>
+        <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} left">${icon("left")}</button>
+        <button class="icon-btn" data-scroll="1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} right">${icon("right")}</button></div></div>
+      <div class="shelf${s.top10 ? " top10" : ""}" id="shelf-${i}">${s.top10
+        ? s.books.map((b, n) => `<div class="t10"><span class="t10-num${n >= 9 ? " two" : ""}" aria-hidden="true">${n + 1}</span>${card(b)}</div>`).join("")
+        : s.books.map(card).join("")}</div></section>`;
+    const authors = (d.authors || []).length ? `<section class="section" aria-labelledby="sh-au">
+      <div class="section-head"><h2 class="section-title display" id="sh-au">Popular authors</h2>
+        <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-au" aria-label="Scroll authors left">${icon("left")}</button>
+        <button class="icon-btn" data-scroll="1" data-target="shelf-au" aria-label="Scroll authors right">${icon("right")}</button></div></div>
+      <div class="people" id="shelf-au">${d.authors.map((a) => personButton(a)).join("")}</div></section>` : "";
+    const parts = sections.map(shelf);
+    parts.splice(Math.min(2, parts.length), 0, authors);
+    main().innerHTML = hero + (sections.length ? parts.join("") : `<div class="section">${emptyState("Nothing to show yet", "Discover lists couldn't be built right now. Try searching for a title or author above.")}</div>`);
+    renderFeatureCta();
+    updateScrollButtons();
+  } catch (e) {
+    if (token === S.token && e.status !== 401) main().innerHTML = errorState(e);
+  } finally { main().removeAttribute("aria-busy"); }
+}
+function personButton(a) {
+  const sub = a.books ? `${num(a.books)} book${a.books === 1 ? "" : "s"}` : "";
+  return `<button class="person" data-action="author-foreign" data-fid="${esc(a.foreignId)}" data-name="${esc(a.name)}">
+    ${portrait(a.name, a.image)}<span class="person-name">${esc(a.name)}</span>${sub ? `<span class="person-sub">${sub}</span>` : ""}</button>`;
+}
+function updateScrollButtons() {
+  $$("[data-scroll]").forEach((btn) => {
+    const el = document.getElementById(btn.dataset.target);
+    if (!el) return;
+    const dir = +btn.dataset.scroll;
+    btn.disabled = dir < 0 ? el.scrollLeft <= 4 : el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+  });
+}
+document.addEventListener("scroll", (e) => { if (e.target.classList && (e.target.classList.contains("shelf") || e.target.classList.contains("people"))) updateScrollButtons(); }, true);
+window.addEventListener("resize", updateScrollButtons);
+
+/* ---------- Search ---------- */
+async function viewSearch(q) {
+  const token = S.token;
+  $("#q").value = q;
+  if (!q.trim()) { main().innerHTML = emptyState("Search the catalog", "Type a title or an author's name in the search box."); return; }
+  main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Results for “${esc(q)}”</h1></div></div><div class="grid">${skCards(12)}</div>`;
+  try {
+    const r = await api("GET", "/api/search?q=" + encodeURIComponent(q));
+    if (token !== S.token) return;
+    const books = rememberAll(r.books), authors = r.authors || [];
+    if (!books.length && !authors.length) {
+      main().innerHTML = `<div class="page-head"><h1 class="page-title display">Results for “${esc(q)}”</h1></div>`
+        + emptyState("No matches", "Try fewer words, or just the author's last name.");
+      return;
+    }
+    main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Results for “${esc(q)}”</h1>
+        <p class="page-sub">${num(books.length)} book${books.length === 1 ? "" : "s"}${authors.length ? ` and ${num(authors.length)} author${authors.length === 1 ? "" : "s"}` : ""}</p></div></div>
+      ${authors.length ? `<section aria-labelledby="sr-au"><h2 class="section-title display" id="sr-au" style="margin-bottom:16px">Authors</h2><div class="people">${authors.map(personButton).join("")}</div></section>` : ""}
+      ${books.length ? `<section class="${authors.length ? "section" : ""}" aria-labelledby="sr-bk"><h2 class="section-title display" id="sr-bk" style="margin-bottom:16px">Books</h2><div class="grid">${books.map(card).join("")}</div></section>` : ""}`;
+  } catch (e) { if (token === S.token && e.status !== 401) main().innerHTML = errorState(e); }
+}
+let searchDebounce;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(searchDebounce);
+  const v = e.target.value.trim();
+  if (v.length < 2) return;
+  searchDebounce = setTimeout(() => {
+    const h = "#/search?q=" + encodeURIComponent(v);
+    if (parseHash().name === "search") { history.replaceState(null, "", h); route({ keepScroll: true }); }
+    else location.hash = h;
+  }, 380);
+});
+$("#search-form").addEventListener("submit", (e) => {
+  e.preventDefault(); clearTimeout(searchDebounce);
+  const v = $("#q").value.trim();
+  if (v) go("#/search?q=" + encodeURIComponent(v));
+});
+$("#q").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.target.value = ""; e.stopPropagation(); } });
+
+/* ---------- My Books ---------- */
+const LIB_KEY = "readhaus.mybooks";
+const LIB_DEFAULT = { sort: "added", genre: "", status: "", format: "", q: "", view: "grid" };
+const SORTS = [["added", "Recently added"], ["title", "Title A–Z"], ["title-desc", "Title Z–A"], ["author", "Author A–Z"],
+  ["year-new", "Year (newest)"], ["year-old", "Year (oldest)"], ["rating", "Rating (highest)"], ["popular", "Most popular"]];
+const STATUSES = [["", "All"], ["ready", "Ready"], ["downloading", "Downloading"], ["looking", "Waiting"]];
+function loadLibPrefs() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LIB_KEY) || "{}") || {}; } catch { /* private mode or bad JSON */ }
+  const p = { ...LIB_DEFAULT };
+  for (const k of ["sort", "genre", "status", "format", "view"]) if (typeof saved[k] === "string") p[k] = saved[k];
+  if (!SORTS.some(([v]) => v === p.sort)) p.sort = "added";
+  if (!STATUSES.some(([v]) => v === p.status)) p.status = "";
+  if (p.view !== "list") p.view = "grid";
+  return p;
+}
+function saveLibPrefs() {
+  const { sort, genre, status, format, view } = S.libPrefs;
+  try { localStorage.setItem(LIB_KEY, JSON.stringify({ sort, genre, status, format, view })); } catch { /* storage unavailable */ }
+}
+const coll = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const yr = (b) => parseInt(b.year, 10) || 0;
+const byTitle = (a, b) => coll.compare(a.sortTitle || a.title || "", b.sortTitle || b.title || "");
+const CMP = {
+  added: (a, b) => String(b.added || "").localeCompare(String(a.added || "")) || (b.id || 0) - (a.id || 0),
+  title: byTitle,
+  "title-desc": (a, b) => byTitle(b, a),
+  author: (a, b) => coll.compare(a.authorSort || a.author || "", b.authorSort || b.author || "") || byTitle(a, b),
+  "year-new": (a, b) => yr(b) - yr(a) || byTitle(a, b),
+  "year-old": (a, b) => (yr(a) || 1e9) - (yr(b) || 1e9) || byTitle(a, b),
+  rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || (b.ratings || 0) - (a.ratings || 0) || byTitle(a, b),
+  popular: (a, b) => (b.ratings || 0) - (a.ratings || 0) || (b.rating ?? -1) - (a.rating ?? -1) || byTitle(a, b),
+};
+const filtersOn = (p) => !!(p.genre || p.status || p.format || p.q.trim());
+function libFiltered() {
+  const p = S.libPrefs, q = norm(p.q);
+  return S.libList.filter((b) => (!p.genre || (b.genres || []).includes(p.genre)) && (!p.status || b.state === p.status)
+    && (!p.format || b.format === p.format) && (!q || norm(`${b.title} ${b.author}`).includes(q)))
+    .sort(CMP[p.sort] || CMP.added);
+}
+function tally(values) {
+  const m = new Map();
+  values.forEach((v) => { if (v) m.set(v, (m.get(v) || 0) + 1); });
+  return [...m].sort((a, b) => coll.compare(a[0], b[0]));
+}
+const selectHtml = (name, label, opts, val) => `<label class="tb-field">${esc(label)}
+  <select class="input" data-lib="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === val ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+function libToolbar() {
+  const p = S.libPrefs, list = S.libList;
+  const genres = tally(list.flatMap((b) => b.genres || [])), formats = tally(list.map((b) => b.format));
+  if (p.genre && !genres.some(([g]) => g === p.genre)) p.genre = "";
+  if (p.format && !formats.some(([f]) => f === p.format)) p.format = "";
+  return `<div class="lib-tools" role="search" aria-label="Sort and filter my books">
+    <div class="tb-filter"><label class="sr-only" for="lib-q">Filter my books by title or author</label>${icon("search")}
+      <input class="input" id="lib-q" type="search" placeholder="Filter my books" value="${esc(p.q)}" autocomplete="off" spellcheck="false"></div>
+    ${selectHtml("sort", "Sort", SORTS, p.sort)}
+    ${selectHtml("genre", "Genre", [["", "All genres"], ...genres.map(([g, n]) => [g, `${g} (${n})`])], p.genre)}
+    ${selectHtml("status", "Status", STATUSES, p.status)}
+    ${selectHtml("format", "Format", [["", "All formats"], ...formats.map(([f, n]) => [f, `${f} (${n})`])], p.format)}
+    <div class="seg" role="group" aria-label="View as">
+      <button type="button" data-action="lib-view" data-view="grid" aria-pressed="${p.view === "grid"}" aria-label="Grid" title="Grid">${icon("grid")}</button>
+      <button type="button" data-action="lib-view" data-view="list" aria-pressed="${p.view === "list"}" aria-label="List" title="List">${icon("list")}</button>
+    </div></div>
+    <p class="sr-only" id="lib-live" aria-live="polite"></p><div id="lib-results"></div>`;
+}
+function listRow(b) {
+  b = remember(b);
+  const k = keyOf(b), ek = esc(k);
+  const genre = (b.genres || [])[0] || "";
+  const r = b.rating ? Number(b.rating).toFixed(1) : "";
+  const rating = r ? `<span class="stars" aria-hidden="true">★</span> ${r}<span class="sr-only"> out of 5</span>` : "–";
+  const meta = [b.year, r ? `★ ${r}` : "", genre, b.format].filter(Boolean).map(esc).join(" · ");
+  return `<div class="lrow" role="listitem" data-card="${ek}" data-kind="row">
+    <button class="cover" data-action="open" data-key="${ek}" tabindex="-1" aria-hidden="true">${coverInner(b)}</button>
+    <div style="min-width:0"><h3 class="card-title"><button class="linkish" data-action="open" data-key="${ek}">${esc(b.title)}</button></h3>
+      <p class="lsub">${b.author ? `<button class="linkish" data-action="author" data-key="${ek}">${esc(b.author)}</button>` : ""}</p>
+      ${meta ? `<p class="lmeta">${meta}</p>` : ""}</div>
+    <span class="lc">${b.year ? esc(b.year) : "–"}</span><span class="lc">${rating}</span>
+    <span class="lc" title="${esc((b.genres || []).join(", "))}">${genre ? esc(genre) : "–"}</span>
+    <span class="lc">${b.format ? `<span class="fmt">${esc(b.format)}</span>` : "–"}</span>
+    <div class="lact">${cardAction(b, k)}</div></div>`;
+}
+function collection(items) {
+  if (S.libPrefs.view !== "list") return `<div class="grid">${items.map(card).join("")}</div>`;
+  return `<div class="blist" role="list"><div class="lrow lhead" aria-hidden="true"><span></span><span>Title</span><span>Year</span>
+    <span>Rating</span><span>Genre</span><span>Format</span><span></span></div>${items.map(listRow).join("")}</div>`;
+}
+const plural = (n, w) => `${num(n)} ${w}${n === 1 ? "" : "s"}`;
+function renderLibResults(announce = true) {
+  const box = $("#lib-results");
+  if (!box) return;
+  const p = S.libPrefs, items = libFiltered(), total = S.libList.length, active = filtersOn(p);
+  const clear = `<button class="btn btn-ghost btn-sm" data-action="lib-clear">${icon("x")}Clear filters</button>`;
+  const count = `<p class="lib-count">${active ? `${num(items.length)} of ${plural(total, "book")}` : plural(items.length, "book")}${active ? clear : ""}</p>`;
+  let html;
+  if (!items.length) {
+    html = emptyState("No books match", "Try another genre, status or format, or clear the filters.",
+      `<button class="btn btn-quiet" data-action="lib-clear">${icon("x")}Clear filters</button>`);
+  } else if (p.sort === "added" && !active) {
+    html = [
+      ["downloading", "Downloading", "These are on their way and will be ready in a few minutes."],
+      ["looking", "Waiting for release", "Not out yet, or not available anywhere yet. We keep checking and download each one as soon as we can."],
+      ["ready", "Ready to read", "Download a file, send it to a Kindle, or open it on a Kobo."],
+    ].map(([st, title, note]) => {
+      const g = items.filter((b) => b.state === st);
+      if (!g.length) return "";
+      return `<section class="group" aria-labelledby="g-${st}"><div class="group-head"><h2 class="display" id="g-${st}">${title}</h2><span class="count">${g.length}</span></div>
+        <p class="group-note">${note}</p>${collection(g)}</section>`;
+    }).join("");
+  } else if (p.sort === "author") {
+    const groups = [];
+    for (const b of items) {
+      const name = b.author || "Unknown author";
+      if (!groups.length || groups[groups.length - 1].name !== name) groups.push({ name, items: [] });
+      groups[groups.length - 1].items.push(b);
+    }
+    const wrap = S.libPrefs.view === "list" ? ["", ""] : ['<div class="author-groups">', "</div>"];
+    html = count + wrap[0] + groups.map((g, i) => `<section class="group by-author" aria-labelledby="ga-${i}"><div class="group-head">
+        <h2 class="display" id="ga-${i}">${g.name === "Unknown author" ? esc(g.name) : `<button class="linkish" data-action="author" data-key="${esc(keyOf(g.items[0]))}">${esc(g.name)}</button>`}</h2>
+        <span class="count">${g.items.length}</span></div>${collection(g.items)}</section>`).join("") + wrap[1];
+  } else {
+    html = count + collection(items);
+  }
+  box.innerHTML = html;
+  const live = $("#lib-live");
+  if (live && announce) live.textContent = `Showing ${plural(items.length, "book")}.`;
+}
+function renderBooksPage() {
+  const total = S.libList.length;
+  main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">My Books</h1>
+      <p class="page-sub">${total ? `${plural(total, "book")} in your household's library.` : ""}</p></div></div>`
+    + (total ? libToolbar() : emptyState("Your shelf is empty", "Books you get show up here, along with anything still downloading or waiting for release.",
+      `<a class="btn btn-primary" href="#/discover">${icon("compass")}Browse Discover</a>`));
+  if (total) renderLibResults(false);
+}
+async function viewBooks(isPoll = false) {
+  const token = S.token;
+  if (!S.libPrefs) S.libPrefs = loadLibPrefs();
+  if (!isPoll) main().innerHTML = `<div class="page-head"><h1 class="page-title display">My Books</h1></div><div class="grid">${skCards(10)}</div>`;
+  try {
+    const list = rememberAll(await api("GET", "/api/library"));
+    if (token !== S.token) return;
+    S.libList = list;
+    const sig = list.map((b) => keyOf(b) + b.state).join("|");
+    if (isPoll && sig === S.booksSig) list.forEach((b) => refreshCards(keyOf(b)));
+    else if (isPoll && $("#lib-results") && list.length) { S.booksSig = sig; renderLibResults(false); }
+    else { S.booksSig = sig; renderBooksPage(); }
+    if (list.some((b) => b.state === "downloading")) poll(() => viewBooks(true), 6000);
+  } catch (e) { if (token === S.token && e.status !== 401 && !isPoll) main().innerHTML = errorState(e); }
+}
+document.addEventListener("change", (e) => {
+  const sel = e.target.closest("[data-lib]");
+  if (!sel) return;
+  S.libPrefs[sel.dataset.lib] = sel.value;
+  saveLibPrefs();
+  renderLibResults();
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "lib-q") return;
+  S.libPrefs.q = e.target.value;
+  renderLibResults();
+});
+function libClear() {
+  Object.assign(S.libPrefs, { genre: "", status: "", format: "", q: "" });
+  saveLibPrefs();
+  renderBooksPage();
+  const live = $("#lib-live");
+  if (live) live.textContent = `Filters cleared. Showing ${plural(S.libList.length, "book")}.`;
+  $("#lib-q").focus();
+}
+function libView(btn) {
+  S.libPrefs.view = btn.dataset.view;
+  saveLibPrefs();
+  $$("[data-action=lib-view]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+  renderLibResults(false);
+}
+
+/* ---------- Authors tab ---------- */
+async function viewAuthors() {
+  const token = S.token;
+  main().innerHTML = `<div class="page-head"><h1 class="page-title display">Authors</h1></div><div class="people-grid">${Array.from({ length: 10 }, () =>
+    `<div aria-hidden="true" style="display:grid;justify-items:center;gap:10px"><div class="sk" style="width:132px;max-width:100%;aspect-ratio:1;border-radius:50%"></div><div class="sk" style="height:12px;width:70%"></div></div>`).join("")}</div>`;
+  try {
+    const list = await api("GET", "/api/authors");
+    if (token !== S.token) return;
+    const sorted = [...list].sort((a, b) => (b.following - a.following) || String(a.name).localeCompare(b.name));
+    const following = list.filter((a) => a.following).length;
+    main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Authors</h1>
+      <p class="page-sub">${list.length ? `${num(list.length)} in your library${following ? `, following ${num(following)}` : ""}. New books by authors you follow download automatically.` : ""}</p></div></div>`
+      + (list.length ? `<div class="people-grid">${sorted.map((a) => `<a class="person" href="#/author/${encodeURIComponent(a.id)}">
+          ${portrait(a.name, a.image)}<span class="person-name">${esc(a.name)}</span>
+          ${a.following ? `<span class="tag">${icon("bell")}Following</span>` : ""}</a>`).join("")}</div>`
+        : emptyState("No authors yet", "Authors appear here once you get one of their books or open their page.",
+          `<a class="btn btn-primary" href="#/discover">${icon("compass")}Browse Discover</a>`));
+  } catch (e) { if (token === S.token && e.status !== 401) main().innerHTML = errorState(e); }
+}
+
+/* ---------- Author page ---------- */
+async function openAuthorForeign(fid, name, btn) {
+  if (btn) btn.setAttribute("aria-busy", "true");
+  try {
+    closeDialog($("#dlg-book"));
+    const r = await api("POST", "/api/authors", { foreignId: fid, name });
+    go("#/author/" + encodeURIComponent(r.id));
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+  finally { if (btn) btn.removeAttribute("aria-busy"); }
+}
+async function viewAuthor(id, isPoll = false) {
+  const token = S.token;
+  if (!isPoll) {
+    S.authorFilter = "all";
+    main().innerHTML = `<div class="author-head" aria-hidden="true"><div class="sk" style="width:168px;max-width:40vw;aspect-ratio:1;border-radius:50%"></div>
+      <div><div class="sk" style="height:40px;width:min(360px,80%)"></div><div class="sk sk-line" style="width:180px"></div>
+      <div class="sk sk-line" style="width:90%;margin-top:24px"></div><div class="sk sk-line" style="width:80%"></div></div></div><div class="grid">${skCards(10)}</div>`;
+  }
+  try {
+    const a = await api("GET", "/api/authors/" + encodeURIComponent(id));
+    if (token !== S.token) return;
+    const books = rememberAll(a.books);
+    const sig = books.map((b) => keyOf(b) + b.state).join("|") + a.loading;
+    if (isPoll && sig === S.authorSig) books.forEach((b) => refreshCards(keyOf(b)));
+    else { S.authorSig = sig; renderAuthor(a, books, isPoll); }
+    if (a.loading || books.some((b) => b.state === "downloading")) poll(() => viewAuthor(id, true), 6000);
+  } catch (e) { if (token === S.token && e.status !== 401 && !isPoll) main().innerHTML = errorState(e); }
+}
+function renderAuthor(a, books, isPoll) {
+  const ready = books.filter((b) => b.state === "ready").length;
+  const bio = plainText(a.bio);
+  const f = S.authorFilter;
+  const shown = books.filter((b) => f === "all" || (f === "ready" ? b.state === "ready" : b.state !== "ready"));
+  const bioOpen = isPoll && $("#bio") && !$("#bio").classList.contains("clamped");
+  main().innerHTML = `<div class="author-head">
+      ${portrait(a.name, a.image)}
+      <div>
+        <h1 class="display">${esc(a.name)}</h1>
+        <p class="author-facts">${num(books.length)} book${books.length === 1 ? "" : "s"}${ready ? `, ${num(ready)} ready to read` : ""}</p>
+        ${bio ? `<div class="bio${bioOpen ? "" : " clamped"}" id="bio">${paragraphs(bio)}</div>
+          <button class="linkish more-btn" data-action="bio" aria-controls="bio" aria-expanded="${bioOpen}" hidden>${bioOpen ? "Show less" : "Read more"}</button>` : ""}
+        <div class="follow">
+          <div class="follow-text" id="follow-desc"><strong>${a.following ? "Following" : "Follow"} ${esc(a.name)}</strong>
+            ${a.following ? "New books download automatically the moment they're released." : "Turn on to download their new books automatically when they come out."}</div>
+          <button class="switch" role="switch" aria-checked="${!!a.following}" aria-labelledby="follow-desc" data-action="follow" data-id="${esc(a.id)}" data-name="${esc(a.name)}"></button>
+        </div>
+      </div></div>
+    ${a.loading ? `<div class="notice" style="margin-bottom:24px">${icon("refresh", "icon spin")}<span>Finding all of ${esc(a.name)}'s books. This page updates by itself.</span></div>` : ""}
+    <div class="section-head"><h2 class="section-title display">Books</h2>
+      <div class="chips" role="group" aria-label="Filter books">
+        ${[["all", "All", books.length], ["ready", "Ready", ready], ["not", "Not yet", books.length - ready]].map(([v, l, n]) =>
+          `<button class="chip" data-action="filter" data-filter="${v}" aria-pressed="${f === v}">${l}<span class="n">${n}</span></button>`).join("")}
+      </div></div>
+    ${shown.length ? `<div class="grid">${shown.map(card).join("")}</div>`
+      : a.loading ? `<div class="grid">${skCards(6)}</div>`
+      : emptyState(f === "ready" ? "Nothing ready yet" : "All caught up", f === "ready" ? "Get one of their books and it will show up here when it's ready." : "Every book by this author is ready to read.")}`;
+  S.currentAuthor = a;
+  const b = $("#bio");
+  if (b && (b.scrollHeight > b.clientHeight + 2 || bioOpen)) $("[data-action=bio]").hidden = false;
+}
+
+/* ---------- getting books ---------- */
+async function getBook(k, btn) {
+  const b = S.books.get(k);
+  if (!b) return;
+  if (btn) { btn.setAttribute("aria-busy", "true"); btn.disabled = true; }
+  try {
+    const r = b.id ? await api("POST", `/api/books/${encodeURIComponent(b.id)}/get`)
+      : await api("POST", "/api/books/get", { foreignId: b.foreignId, libraryId: b.libraryId ?? undefined });
+    b.state = r.state || "downloading";
+    if (r.bookId) { b.id = r.bookId; b.libraryId = r.bookId; }
+    if (b.state === "downloading" && !b.progress) b.progress = 0;
+    toast(r.message || (b.state === "looking" ? "Not released yet. We'll get it as soon as it is." : `Getting “${b.title}”.`));
+    refreshCards(k);
+    if (DETAIL.key === k) renderDetailActions();
+    if (S.view === "books" || S.view === "author") route({ keepScroll: true });
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, "err");
+    if (btn && btn.isConnected) { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+  }
+}
+async function sendToKindle(k) {
+  const b = S.books.get(k);
+  if (!S.me.kindleReady) { toast("Sending to Kindle isn't set up on this server yet. Download the file instead.", "err"); return; }
+  if (!S.me.kindle) { toast("Add your Kindle email address first."); openSettings(true); return; }
+  try {
+    const r = await api("POST", `/api/books/${encodeURIComponent(b.id)}/kindle`);
+    toast(r.message || `Sent “${b.title}” to your Kindle.`);
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+}
+
+/* ---------- menus ---------- */
+let menuAnchor = null;
+function openMenu(anchor, html) {
+  const m = $("#menu");
+  if (menuAnchor === anchor) { closeMenu(); return; }
+  closeMenu();
+  menuAnchor = anchor;
+  m.innerHTML = html;
+  m.hidden = false;
+  // When the anchor is inside an open modal dialog, the menu must live in that top layer to be clickable.
+  const dlg = anchor.closest("dialog[open]");
+  if (dlg) dlg.append(m); else document.body.append(m);
+  anchor.setAttribute("aria-expanded", "true");
+  const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  const left = Math.min(Math.max(8, r.left), window.innerWidth - mw - 8);
+  const bar = $(".tabbar"), barH = bar && getComputedStyle(bar).display !== "none" && !anchor.closest("dialog") ? bar.offsetHeight : 0;
+  const below = r.bottom + 6 + mh < window.innerHeight - barH - 8;
+  m.style.left = left + "px";
+  m.style.top = (below ? r.bottom + 6 : Math.max(8, r.top - mh - 6)) + "px";
+  const first = m.querySelector(".menu-item");
+  if (first) first.focus();
+}
+function closeMenu(restore = false) {
+  const m = $("#menu");
+  if (m.hidden) return;
+  m.hidden = true; m.innerHTML = "";
+  if (menuAnchor) { menuAnchor.setAttribute("aria-expanded", "false"); if (restore && menuAnchor.isConnected) menuAnchor.focus(); }
+  menuAnchor = null;
+}
+$("#menu").addEventListener("keydown", (e) => {
+  const items = $$(".menu-item", $("#menu"));
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+  else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+  else if (e.key === "Tab") closeMenu();
+});
+function readMenu(anchor, k) {
+  const b = S.books.get(k);
+  const kindleNote = !S.me.kindleReady ? "Not set up on this server" : S.me.kindle ? esc(S.me.kindle) : "Add your Kindle email first";
+  openMenu(anchor, `<div class="menu-label">${esc(b.title)}</div>
+    <a class="menu-item" role="menuitem" href="/api/books/${encodeURIComponent(b.id)}/download" download data-action="close-menu">${icon("down")}<span>Download file<small>Usually an EPUB</small></span></a>
+    <button class="menu-item" role="menuitem" data-action="kindle" data-key="${esc(k)}">${icon("kindle")}<span>Send to Kindle<small>${kindleNote}</small></span></button>
+    <button class="menu-item" role="menuitem" data-action="kobo" data-key="${esc(k)}">${icon("kobo")}<span>Read on a Kobo<small>Use the Kobo's web browser</small></span></button>`);
+}
+function themePref() { return document.documentElement.dataset.theme || "auto"; }
+function setTheme(v) {
+  if (v === "light" || v === "dark") document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+  try { if (v === "auto") localStorage.removeItem("readhaus.theme"); else localStorage.setItem("readhaus.theme", v); } catch (e) { /* storage off */ }
+  $$(".theme-seg [data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === themePref())));
+}
+function accountMenu(anchor) {
+  const issues = healthIssues();
+  openMenu(anchor, `<div class="menu-label">Signed in as ${esc(S.me.name)}</div>
+    <button class="menu-item" role="menuitem" data-action="settings">${icon("gear")}Settings</button>
+    <div class="menu-label" id="theme-l">Appearance</div>
+    <div class="theme-seg" role="group" aria-labelledby="theme-l">${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) =>
+      `<button type="button" data-action="theme" data-mode="${v}" aria-pressed="${themePref() === v}">${l}</button>`).join("")}</div>
+    ${S.me.admin ? `<a class="menu-item" role="menuitem" href="#/admin" data-action="close-menu">${icon("shield")}<span>Admin settings${issues.length
+      ? `<small>${issues.length === 1 ? "1 thing needs" : issues.length + " things need"} attention</small>` : ""}</span></a>` : ""}
+    <div class="menu-sep" role="separator"></div>
+    <button class="menu-item" role="menuitem" data-action="signout">${icon("out")}Sign out</button>`);
+}
+
+/* ---------- dialogs ---------- */
+function openDialog(d) {
+  if (!d.open) { S.lastFocus = document.activeElement; d.showModal(); }
+}
+function closeDialog(d) {
+  if (!d || !d.open) return;
+  d.close();
+}
+$$("dialog").forEach((d) => {
+  d.addEventListener("click", (e) => { if (e.target === d) closeDialog(d); });             // click on backdrop
+  d.addEventListener("close", () => {
+    closeMenu();
+    if (d.id === "dlg-book") { clearTimeout(S.detailTimer); DETAIL.key = null; }
+    if (S.lastFocus && S.lastFocus.isConnected && !$("dialog[open]")) S.lastFocus.focus();
+  });
+  d.addEventListener("cancel", (e) => { if (!$("#menu").hidden) { e.preventDefault(); closeMenu(true); } });
+});
+
+/* ---------- book detail ---------- */
+const DETAIL = { key: null, data: null };
+function openBook(k) {
+  const b = S.books.get(k);
+  if (!b) return;
+  DETAIL.key = k; DETAIL.data = null;
+  clearTimeout(S.detailTimer);
+  const d = $("#dlg-book");
+  d.innerHTML = `<button class="icon-btn dlg-close" data-action="close-dialog" aria-label="Close">${icon("x")}</button>
+    <div class="book">
+      <div class="book-cover-col"><div class="cover">${coverInner(b)}</div></div>
+      <div>
+        <h2 class="display" id="book-title">${esc(b.title)}</h2>
+        <p class="book-by">by ${b.author ? `<button class="linkish" data-action="author" data-key="${esc(k)}">${esc(b.author)}</button>` : "Unknown author"}</p>
+        <div id="book-facts"><div class="facts" aria-hidden="true">${[1, 2, 3, 4].map(() => `<div><div class="sk" style="height:10px;width:50%"></div><div class="sk sk-line" style="width:70%"></div></div>`).join("")}</div></div>
+        <div class="book-actions" id="book-actions"></div>
+        <section class="synopsis" aria-labelledby="syn-h"><h3 class="display" id="syn-h">About this book</h3>
+          <div id="book-syn">${[95, 100, 88, 92, 60].map((w) => `<div class="sk sk-line" style="width:${w}%;height:14px"></div>`).join("")}</div></section>
+      </div></div>`;
+  openDialog(d);
+  renderDetailActions();
+  $(".dlg-close", d).focus();
+  loadDetail();
+}
+async function loadDetail() {
+  const k = DETAIL.key;
+  const b = S.books.get(k);
+  if (!b) return;
+  const q = b.id ? "id=" + encodeURIComponent(b.id) : "foreignId=" + encodeURIComponent(b.foreignId);
+  try {
+    const r = await api("GET", "/api/book?" + q);
+    if (DETAIL.key !== k) return;
+    const firstLoad = !DETAIL.data;
+    DETAIL.data = r;
+    const prevState = b.state;
+    Object.assign(b, { state: r.state, progress: r.progress, id: r.id ?? b.id, year: r.year || b.year, image: r.image || b.image,
+      authorId: r.authorId ?? b.authorId, authorForeignId: r.authorForeignId ?? b.authorForeignId });
+    if (firstLoad) renderDetailBody(r);
+    renderDetailActions();
+    if (prevState !== b.state || b.state === "downloading") refreshCards(k);
+    if (b.state === "downloading") S.detailTimer = setTimeout(loadDetail, 5000);
+  } catch (e) {
+    if (DETAIL.key !== k || e.status === 401) return;
+    if (!DETAIL.data) { $("#book-facts").innerHTML = ""; $("#book-syn").innerHTML = `<p class="page-sub">${esc(e.message)}</p>`; }
+  }
+}
+function renderDetailBody(r) {
+  const facts = [];
+  if (r.year) facts.push(["Published", esc(r.year)]);
+  if (r.pages) facts.push(["Length", `${num(r.pages)} pages`]);
+  if (r.series) facts.push(["Series", esc(r.series)]);
+  if (r.rating) {
+    const full = Math.round(Number(r.rating));
+    facts.push(["Rating", `<span class="stars" aria-hidden="true">${"★".repeat(full)}${"☆".repeat(Math.max(0, 5 - full))}</span>
+      <span class="sr-only">${Number(r.rating).toFixed(1)} out of 5</span> ${Number(r.rating).toFixed(1)}${r.ratings ? `<span style="color:var(--ink-muted);font-weight:400"> (${num(r.ratings)})</span>` : ""}`]);
+  }
+  $("#book-facts").innerHTML = (facts.length ? `<dl class="facts">${facts.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}</dl>` : "")
+    + ((r.genres || []).length ? `<div class="genres" aria-label="Genres">${r.genres.slice(0, 6).map((g) => `<span class="genre">${esc(g)}</span>`).join("")}</div>` : "");
+  const text = plainText(r.description);
+  $("#book-syn").innerHTML = text ? `<div class="synopsis-text" id="syn-text">${paragraphs(text)}</div>
+      <button class="linkish more-btn" data-action="syn" aria-controls="syn-text" aria-expanded="false" hidden>Read more</button>`
+    : `<p class="page-sub">No description is available for this book.</p>`;
+  const st = $("#syn-text");
+  if (st && st.scrollHeight > 260) { st.classList.add("clamped"); $("[data-action=syn]").hidden = false; }
+}
+function renderDetailActions() {
+  const k = DETAIL.key, b = S.books.get(k), el = $("#book-actions");
+  if (!b || !el) return;
+  const ek = esc(k);
+  if (b.state === "ready") {
+    el.innerHTML = `<a class="btn btn-primary" href="/api/books/${encodeURIComponent(b.id)}/download" download>${icon("down")}Download file</a>
+      <button class="btn btn-quiet" data-action="kindle" data-key="${ek}">${icon("kindle")}Send to Kindle</button>
+      <button class="btn btn-ghost" data-action="kobo" data-key="${ek}">${icon("kobo")}Read on a Kobo</button>
+      <p class="hint">${S.me.kindleReady ? (S.me.kindle ? `Kindle deliveries go to ${esc(S.me.kindle)}.` : `Add your Kindle email in <button class="linkish" style="color:var(--accent);font-weight:600" data-action="settings">Settings</button> to send books to it.`) : "Sending to Kindle isn't set up on this server."}</p>`;
+  } else if (b.state === "downloading") {
+    const p = clampPct(b.progress);
+    el.innerHTML = `<div class="dl-block"><div class="dl-row"><span>Downloading</span><span>${p}%</span></div>${progressBar(b)}
+      <p class="hint" style="margin-top:10px">You can close this. It keeps downloading and will appear in My Books when it's ready.</p></div>`;
+  } else if (b.state === "looking") {
+    el.innerHTML = `<div class="notice warn">${icon("clock")}<span><strong>Waiting for release.</strong> This book isn't available yet. We check automatically and download it as soon as it is.</span></div>`;
+  } else {
+    el.innerHTML = `<button class="btn btn-primary" style="min-height:44px;padding:0 22px" data-action="get" data-key="${ek}">${icon("plus")}Get this book</button>
+      <p class="hint">Adds it to your household's library. Most books are ready within a few minutes.</p>`;
+  }
+}
+
+/* ---------- settings / kobo ---------- */
+const SOURCE_LABEL = { local: () => `${BRAND.name} account`, emby: () => "Emby account", jellyfin: () => "Jellyfin account",
+  google: () => "Google account", plex: () => "Plex account",
+  oidc: () => (oidcGeneric() ? "Single sign-on account" : `${oidcName()} account`) };
+const SOURCE_BADGE = { local: () => BRAND.name, emby: () => "Emby", jellyfin: () => "Jellyfin", google: () => "Google", oidc: () => "SSO", plex: () => "Plex" };
+const sourceBadge = (src) => (Object.hasOwn(SOURCE_BADGE, src) ? SOURCE_BADGE[src]() : String(src ?? ""));
+const sourceLabel = (src) => (Object.hasOwn(SOURCE_LABEL, src) ? SOURCE_LABEL[src] : SOURCE_LABEL.local)();
+function openSettings(focusKindle = false) {
+  closeMenu();
+  const me = S.me, d = $("#dlg-settings");
+  const sender = me.kindleSender || "";
+  d.innerHTML = `<div class="dlg">
+    <div class="dlg-head"><h2 class="display" id="set-title">Settings</h2>
+      <button class="icon-btn" data-action="close-dialog" aria-label="Close settings">${icon("x")}</button></div>
+    <div class="dlg-body">
+      <section class="set-section"><div class="who"><span class="avatar-btn" aria-hidden="true">${esc(initials(me.name))}</span>
+        <div><strong>${esc(me.name)}</strong><div style="color:var(--ink-muted);font-size:var(--t-sm)">${me.admin ? "Administrator" : "Household member"} · ${esc(sourceLabel(me.source))}${me.username && me.username !== me.name ? ` · ${esc(me.username)}` : ""}</div></div></div>
+        ${me.admin ? `<p style="margin-top:14px"><button class="btn btn-quiet btn-sm" data-action="go-admin" data-section="signin">${icon("shield")}Admin settings</button></p>` : ""}</section>
+      <section class="set-section" aria-labelledby="set-kindle"><h3 id="set-kindle">Send to Kindle</h3>
+        <p>Books you send are emailed to this address and appear on your Kindle.</p>
+        ${me.kindleReady ? "" : `<div class="notice warn" style="margin-bottom:12px">${icon("alert")}<span>Sending to Kindle isn't set up on this server yet. You can save your address now; ${me.admin
+          ? `add email settings in <button class="linkish" data-action="go-admin" data-section="email">Admin settings</button>.` : `ask whoever runs ${esc(BRAND.name)} to add email settings.`}</span></div>`}
+        <form id="kindle-form" class="field" novalidate><label for="kindle">Kindle email address</label>
+          <div class="row"><input class="input" id="kindle" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="yourname_abc123@kindle.com" value="${esc(me.kindle)}">
+          <button class="btn btn-primary" type="submit" style="min-height:44px">Save</button></div></form>
+        ${sender ? `<p class="sender-help">${icon("info")}<span>Add <span class="code">${esc(sender)}</span> to Amazon's <strong style="color:var(--ink)">Approved Personal Document E-mail List</strong>, or your Kindle will ignore the books.</span>
+          <button class="btn btn-ghost btn-sm" data-action="copy" data-copy="${esc(sender)}" aria-label="Copy ${esc(sender)}">${icon("copy")}Copy</button></p>` : ""}
+        <details class="help"><summary>Where do I find this?</summary>
+          <ol class="steps"><li>On amazon.com, open <strong>Account &amp; Lists</strong>, then <strong>Content &amp; Devices</strong>.</li>
+            <li>Choose <strong>Preferences</strong>, then <strong>Personal Document Settings</strong>.</li>
+            <li>Copy the <strong>Send-to-Kindle email</strong> listed for your device.</li>
+            <li>In the same section, add ${sender ? `<span class="code">${esc(sender)}</span>` : `the household's sending address (ask whoever runs ${esc(BRAND.name)})`} to the <strong>Approved Personal Document E-mail List</strong>.</li></ol></details>
+      </section>
+      <section class="set-section" aria-labelledby="set-kobo"><h3 id="set-kobo">Reading on a Kobo</h3>${koboSteps()}</section>
+      ${me.source === "local" ? `<section class="set-section" aria-labelledby="set-pw"><h3 id="set-pw">Change password</h3>
+        <form id="pw-form" class="pw-grid" novalidate>
+          <input class="sr-only" type="text" autocomplete="username" value="${esc(me.username)}" tabindex="-1" aria-hidden="true">
+          <div class="field"><label for="pw-cur">Current password</label><input class="input" id="pw-cur" type="password" autocomplete="current-password"></div>
+          <div class="field"><label for="pw-new">New password</label><input class="input" id="pw-new" type="password" autocomplete="new-password" aria-describedby="pw-new-h">
+            <p class="help-text" id="pw-new-h">At least 8 characters.</p></div>
+          <div class="field"><label for="pw-new2">Confirm new password</label><input class="input" id="pw-new2" type="password" autocomplete="new-password"></div>
+          <p class="form-error" id="pw-error" role="alert"></p>
+          <div><button class="btn btn-quiet" type="submit">Change password</button></div></form></section>` : ""}
+      <section class="set-section"><button class="btn btn-danger" data-action="signout">${icon("out")}Sign out</button></section>
+    </div></div>`;
+  openDialog(d);
+  (focusKindle ? $("#kindle") : $("[data-action=close-dialog]", d)).focus();
+  $("#kindle-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = $("#kindle").value.trim();
+    if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast("That doesn't look like an email address.", "err"); $("#kindle").focus(); return; }
+    try { const r = await api("PUT", "/api/me", { kindle: v }); S.me.kindle = r.kindle ?? v; toast(v ? "Kindle address saved." : "Kindle address removed."); if (DETAIL.key) renderDetailActions(); }
+    catch (err) { if (err.status !== 401) toast(err.message, "err"); }
+  });
+  const pw = $("#pw-form");
+  if (pw) pw.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cur = $("#pw-cur").value, nw = $("#pw-new").value, nw2 = $("#pw-new2").value, err = $("#pw-error");
+    const fail = (msg, el) => { err.textContent = msg; el.focus(); };
+    if (!cur) return fail("Enter your current password.", $("#pw-cur"));
+    if (nw.length < 8) return fail("Use at least 8 characters for the new password.", $("#pw-new"));
+    if (nw !== nw2) return fail("The new passwords don't match.", $("#pw-new2"));
+    err.textContent = "";
+    const btn = pw.querySelector("[type=submit]");
+    btn.disabled = true;
+    try { const r = await api("PUT", "/api/me/password", { current: cur, new: nw }); pw.reset(); toast(r.message ? r.message + "." : "Password changed."); }
+    catch (ex) { if (ex.status !== 401) fail(ex.message, $("#pw-cur")); }
+    finally { btn.disabled = false; }
+  });
+}
+const koboSteps = () => `<ol class="steps">
+  <li>On your Kobo, tap <strong>More</strong>, then <strong>Beta Features</strong>, and start the <strong>Web Browser</strong>.</li>
+  <li>Go to <span class="code">${esc(location.host || location.origin)}</span> and sign in.</li>
+  <li>Open <strong>My Books</strong>, choose a book, and tap <strong>Read</strong>, then <strong>Download file</strong>. It appears in your Kobo library.</li></ol>`;
+function openKobo(k) {
+  closeMenu();
+  const b = S.books.get(k), d = $("#dlg-kobo");
+  d.innerHTML = `<div class="dlg"><div class="dlg-head"><h2 class="display" id="kobo-title">Read on a Kobo</h2>
+    <button class="icon-btn" data-action="close-dialog" aria-label="Close">${icon("x")}</button></div>
+    <div class="dlg-body"><p style="color:var(--ink-muted);margin-bottom:8px">Kobo readers can download “${esc(b ? b.title : "your book")}” straight from ${esc(BRAND.name)}:</p>${koboSteps()}
+    <p style="margin-top:20px"><button class="btn btn-primary" data-action="close-dialog">Got it</button></p></div></div>`;
+  openDialog(d);
+  $("[data-action=close-dialog]", d).focus();
+}
+
+/* ---------- admin settings ---------- */
+const ADM_SECTIONS = [["signin", "Sign-in", "key"], ["bookinfo", "Book info", "book"], ["downloads", "Downloads", "down"],
+  ["email", "Email", "mail"], ["users", "Users", "users"], ["about", "About", "info"]];
+const AREA = { bindery: ["downloads", "Bindery"], hardcover: ["bookinfo", "Hardcover"], smtp: ["email", "Email"],
+  emby: ["signin", "Emby"], google: ["signin", "Google"], jellyfin: ["signin", "Jellyfin"], oidc: ["signin", "Single sign-on"],
+  plex: ["signin", "Plex"], openlibrary: ["bookinfo", "Open Library"], metadata: ["bookinfo", "Book info"],
+  nyt: ["bookinfo", "NYT Best Sellers"] };
+const LEVEL_RANK = { error: 0, warn: 1, info: 2 };
+const healthIssues = () => (S.health || []).filter((w) => w.level === "error" || w.level === "warn");
+function setHealth(h) {
+  S.health = ((h && h.warnings) || []).slice().sort((a, b) => (LEVEL_RANK[a.level] ?? 3) - (LEVEL_RANK[b.level] ?? 3));
+  updateAvatar();
+}
+async function loadHealth() {
+  if (!S.me || !S.me.admin) return;
+  try { setHealth(await api("GET", "/api/admin/health")); } catch { /* the badge is a nicety */ }
+}
+function updateAvatar() {
+  const btn = $("#account-btn");
+  if (!S.me) return;
+  const issues = S.me.admin ? healthIssues() : [];
+  const lvl = issues.some((w) => w.level === "error") ? "error" : issues.length ? "warn" : "";
+  btn.innerHTML = esc(initials(S.me.name)) + (lvl ? `<span class="avatar-dot ${lvl}" aria-hidden="true"></span>` : "");
+  btn.setAttribute("aria-label", lvl ? "Account and settings. Admin settings need attention." : "Account and settings");
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied."); }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;opacity:0";
+    (document.querySelector("dialog[open]") || document.body).append(ta); ta.select();
+    try { document.execCommand("copy"); toast("Copied."); } catch { toast("Couldn't copy. Select the text and copy it yourself.", "err"); }
+    ta.remove();
+  }
+}
+
+/* field builders: labels/help are our own constant strings; every value from the server goes through esc() */
+const SV = (k) => (S.adm.settings && S.adm.settings.values ? S.adm.settings.values[k] : "");
+const fid = (k) => "f-" + k.replace(/[^a-z0-9]/gi, "-");
+const isOn = (k) => ["1", "true", "yes", "on"].includes(String(SV(k)).trim().toLowerCase());
+function fText(k, label, o = {}) {
+  const id = fid(k);
+  return `<div class="field${o.full ? " full" : ""}"><label for="${id}">${label}</label>
+    <input class="input" id="${id}" data-setting="${k}" type="${o.type || "text"}" value="${esc(SV(k) ?? "")}" placeholder="${esc(o.placeholder || "")}"
+      autocomplete="off" spellcheck="false" autocapitalize="none"${o.inputmode ? ` inputmode="${o.inputmode}"` : ""}${o.help ? ` aria-describedby="${id}-h"` : ""}>
+    ${o.help ? `<p class="help-text" id="${id}-h">${o.help}</p>` : ""}</div>`;
+}
+function fSecret(k, label, o = {}) {
+  const id = fid(k), set = !!(SV(k) && SV(k).set);
+  return `<div class="field${o.full ? " full" : ""}"><label for="${id}">${label}${set ? ` <span class="src emby" style="margin-left:6px">Saved</span>` : ""}</label>
+    <input class="input" id="${id}" data-setting="${k}" data-secret="1" type="password" value="" placeholder="${set ? "Saved — leave blank to keep" : esc(o.placeholder || "")}"
+      autocomplete="new-password" spellcheck="false"${o.help ? ` aria-describedby="${id}-h"` : ""}>
+    ${o.help ? `<p class="help-text" id="${id}-h">${o.help}</p>` : ""}</div>`;
+}
+function fSelect(k, label, opts, o = {}) {
+  const id = fid(k), cur = String(SV(k) ?? "");
+  return `<div class="field${o.full ? " full" : ""}"><label for="${id}">${label}</label>
+    <select class="input" id="${id}" data-setting="${k}"${o.disabled ? " disabled" : ""}>${opts.map(([v, l]) =>
+      `<option value="${esc(v)}"${String(v) === cur ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+    ${o.help ? `<p class="help-text">${o.help}</p>` : ""}</div>`;
+}
+function fToggle(k, title, desc) {
+  const id = fid(k);
+  return `<div class="toggle-row"><div id="${id}-l"><strong>${title}</strong><small>${desc}</small></div>
+    <button type="button" class="switch" role="switch" aria-checked="${isOn(k)}" aria-labelledby="${id}-l" data-setting="${k}" data-action="adm-toggle"></button></div>`;
+}
+const subFields = (k, html) => `<div class="sub-fields" data-when="${k}"${isOn(k) ? "" : " hidden"}>${html}</div>`;
+const testRow = (what, label) => `<div class="test-row"><button type="button" class="btn btn-quiet btn-sm" data-action="adm-test" data-what="${what}">${icon("refresh")}${label}</button>
+  <span class="test-result" id="tr-${what}" role="status"></span></div>`;
+const panelHead = (title, sub) => `<div class="panel-head"><h2 class="display" id="adm-h">${title}</h2>${sub ? `<p class="panel-sub">${sub}</p>` : ""}</div>`;
+const saveBar = (note = "") => `<div class="panel-actions"><button class="btn btn-primary" type="submit">Save changes</button>
+  <span class="help-text">${note || "Test buttons save this page first, then test."}</span></div>`;
+
+const ADM_RENDER = {
+  signin() {
+    const v = S.adm.settings, B = esc(BRAND.name);
+    const uriField = (id, label, val, help, copy) => `<div class="field full"><label for="${id}">${label}</label>
+      <div class="row"><input class="input" id="${id}" readonly value="${esc(val)}" aria-describedby="${id}-h">
+      ${copy ? `<button type="button" class="btn btn-quiet" style="min-height:44px" data-action="copy" data-copy="${esc(val)}" aria-label="Copy ${label}">${icon("copy")}Copy</button>` : ""}</div>
+      <p class="help-text" id="${id}-h">${help}</p></div>`;
+    const card = (k, title, desc, body = "") => `<div class="pcard" role="group" aria-labelledby="${fid(k)}-l">${fToggle(k, title, desc)}${body ? subFields(k, body) : ""}</div>`;
+    const mediaNote = (name) => `<div class="notice">${icon("info")}<span>${name} admins become ${B} admins. ${B} checks the password with ${name} and signs straight back out — nothing is stored.</span></div>`;
+    return `<form id="adm-form" novalidate>${panelHead("Sign-in", "Choose how people in your household sign in. At least one way stays on, so nobody gets locked out.")}
+      <div class="fgroup pcards">
+        ${card("auth.local", `${B} accounts`, "Usernames and passwords you add under Users.")}
+        ${card("auth.emby", "Emby accounts", "Anyone with an account on your Emby server can sign in with the same username and password.",
+          `${fText("emby.url", "Emby server address", { placeholder: "http://192.168.1.20:8096", type: "url", inputmode: "url",
+            help: `The address ${B} uses to reach Emby, including the port.` })}${mediaNote("Emby")}${testRow("emby", "Test Emby")}`)}
+        ${card("auth.jellyfin", "Jellyfin accounts", "Anyone with an account on your Jellyfin server can sign in with the same username and password.",
+          `${fText("jellyfin.url", "Jellyfin server address", { placeholder: "http://192.168.1.20:8096", type: "url", inputmode: "url",
+            help: `The address ${B} uses to reach Jellyfin, including the port.` })}${mediaNote("Jellyfin")}${testRow("jellyfin", "Test Jellyfin")}`)}
+        ${card("auth.plex", "Plex accounts", "People sign in with Plex. Anyone who can see your Plex server can get in; the server's owner becomes an admin.",
+          `<div class="fgrid">${fText("plex.server_url", "Plex server address", { full: true, placeholder: "http://192.168.1.30:32400", type: "url", inputmode: "url",
+            help: "People who can see this Plex server may sign in. Include the port (usually 32400)." })}
+          ${fText("plex.allowed", "Also allow", { full: true, placeholder: "plexuser, alex@example.com",
+            help: "Optional. Extra Plex usernames or emails, comma separated, who may sign in even without access to the server." })}
+          ${uriField("f-plex-callback", "Return address", v.plexCallbackUri, "Plex sends people back here after they sign in. Nothing to set up in Plex.", false)}</div>
+          ${testRow("plex", "Test Plex")}`)}
+        ${card("auth.google", "Google accounts", "People sign in with Google. Only the addresses you allow can get in.",
+          `<div class="fgrid">${uriField("f-redirect", "Redirect URI", v.googleRedirectUri,
+            "Add this as an Authorized redirect URI in Google Cloud Console → APIs &amp; Services → Credentials → OAuth client (Web application).", true)}
+          ${fText("google.client_id", "Client ID", { full: true, placeholder: "1234567890-abc.apps.googleusercontent.com" })}
+          ${fSecret("google.client_secret", "Client secret", { full: true })}
+          ${fText("google.allowed", "Allowed accounts", { full: true, placeholder: "alex@gmail.com, @example.com",
+            help: "Emails and/or @domain.com, comma separated. Anyone else is turned away." })}</div>
+          ${testRow("google", "Test Google")}`)}
+        ${card("auth.oidc", "Single sign-on (OpenID Connect)", "People sign in with your own identity provider, such as Authentik or Microsoft 365.",
+          `<div class="notice">${icon("info")}<span>Works with Authentik, Authelia, Keycloak, Microsoft Entra ID (Microsoft 365), Pocket ID and other OpenID Connect providers.
+            <strong>Microsoft 365:</strong> the issuer is <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code></span></div>
+          <div class="fgrid">${fText("oidc.name", "Button label", { placeholder: "Microsoft", help: "Shown as “Continue with …” on the sign-in page." })}
+          ${fText("oidc.scopes", "Scopes", { placeholder: "openid email profile", help: "Usually leave as is. Add “groups” if your provider needs it for the admin group." })}
+          ${fText("oidc.issuer", "Issuer URL", { full: true, type: "url", inputmode: "url", placeholder: "https://auth.example.com/application/o/readhaus/" })}
+          ${uriField("f-oidc-redirect", "Redirect URI", v.oidcRedirectUri, "Add this as the redirect (callback) URI in your provider's app settings.", true)}
+          ${fText("oidc.client_id", "Client ID", { full: true })}
+          ${fSecret("oidc.client_secret", "Client secret", { full: true })}
+          ${fText("oidc.allowed", "Allowed accounts", { full: true, placeholder: "alex@example.com, @example.com",
+            help: "Emails and/or @domain.com, comma separated. Leave blank to let in anyone your provider lets sign in." })}
+          ${fText("oidc.admin_group", "Admin group", { full: true, placeholder: "readhaus-admins",
+            help: `Optional. Members of this group become ${B} admins.` })}</div>
+          ${testRow("oidc", "Test single sign-on")}`)}
+      </div>
+      <div class="fgroup">${fText("app.public_url", `${B} public address`, { type: "url", inputmode: "url", placeholder: "https://books.example.com",
+        help: `The address people type to open ${B}. Needed for Google, Plex and single sign-on: the redirect addresses above are built from it.` })}</div>
+      ${saveBar()}</form>`;
+  },
+  bookinfo() {
+    const v = S.adm.settings, days = Number(v.hardcoverDaysLeft);
+    let when = v.hardcoverExpires || "";
+    try { if (when) when = new Date(when + "T00:00:00Z").toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }); } catch { /* keep ISO */ }
+    const url = safeUrl(v.hardcoverTokenUrl);
+    return `<form id="adm-form" novalidate>${panelHead("Book info", `${esc(BRAND.name)} gets covers, descriptions, genres and ratings for Discover and search from Hardcover. The token is free.`)}
+      <div class="fgroup pcards">
+        <div class="pcard" role="group" aria-labelledby="hc-h"><h3 id="hc-h" class="pcard-title">Hardcover token</h3>
+        <div class="link-row">${url ? `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon("external")}Get a free token</a>` : ""}
+          <span class="help-text">Opens hardcover.app in a new tab.</span></div>
+        <ol class="steps tight"><li>Sign in at <strong>hardcover.app</strong> (or make a free account).</li>
+          <li>Open <strong>Settings</strong>, then <strong>Hardcover API</strong>.</li>
+          <li>Copy the token and paste it here.</li></ol>
+        ${fSecret("hardcover.token", "API token", { placeholder: "Paste the token", help: "Paste it with or without “Bearer ” in front." })}
+        <div class="notice${days <= 30 ? " warn" : ""}">${icon("clock")}<span>Tokens expire every January 1 — next: <strong>${esc(when)}</strong> (${esc(plural(days, "day"))}). After that, make a new one and paste it here.</span></div>
+        ${testRow("hardcover", "Test Hardcover")}</div>
+        <div class="pcard" role="group" aria-labelledby="nyt-h"><h3 id="nyt-h" class="pcard-title">NYT Best Sellers <span class="opt">(optional)</span></h3>
+          <p class="help-text">Without a key, Discover opens with a ranked <strong>Top 10</strong> shelf - the most-read books this week. If you already have an NYT Books API key, paste it here to show the weekly NYT Fiction and Nonfiction lists instead.</p>
+          <div class="notice">${icon("info")}<span>The New York Times now only accepts developer sign-ups from invited email addresses, so most people can skip this.</span></div>
+          ${fSecret("nyt.api_key", "NYT API key", { placeholder: "Paste the key" })}
+          ${testRow("nyt", "Test NYT")}</div>
+        <div class="pcard" role="group" aria-labelledby="${fid("metadata.fallback")}-l">${fToggle("metadata.fallback", "Backup source: Open Library",
+          "If the Hardcover token is missing or expires, Discover, search and book details automatically use Open Library (openlibrary.org, no key needed). Open Library has less data on brand-new books.")}</div>
+      </div>
+      ${saveBar()}</form>`;
+  },
+  downloads() {
+    return `<form id="adm-form" novalidate>${panelHead("Downloads", "Connect Bindery, which finds and downloads the books people ask for.")}
+      <div class="fgroup"><div class="notice">${icon("info")}<span>Bindery does the searching and downloading using your own Prowlarr indexers and download client.</span></div>
+        <div class="fgrid">${fText("bindery.url", "Bindery address", { full: true, type: "url", inputmode: "url", placeholder: "http://bindery:8787" })}
+          ${fSecret("bindery.api_key", "API key", { full: true, help: "Bindery → Settings → General → Security → API key" })}</div>
+        ${testRow("bindery", "Test Bindery")}</div>
+      <div class="fgroup"><h3>Where new books go</h3><p>Leave these on Automatic unless you have more than one library or profile in Bindery.</p>
+        <div class="fgrid" id="bindery-ids">${binderySelects()}</div></div>
+      ${saveBar()}</form>`;
+  },
+  email() {
+    return `<form id="adm-form" novalidate>${panelHead("Email", "Used for Send to Kindle. Any email account that allows SMTP works.")}
+      <div class="fgroup"><div class="notice">${icon("info")}<span><strong>Microsoft 365:</strong> smtp.office365.com, 587, STARTTLS. <strong>Gmail:</strong> smtp.gmail.com, 587, STARTTLS with an app password.</span></div>
+        <div class="fgrid">${fText("smtp.host", "SMTP server", { placeholder: "smtp.office365.com" })}
+          <div class="fgrid" style="gap:var(--s3)">${fText("smtp.port", "Port", { placeholder: "587", inputmode: "numeric" })}
+            ${fSelect("smtp.security", "Security", [["starttls", "STARTTLS"], ["ssl", "SSL/TLS"], ["none", "None"]])}</div>
+          ${fText("smtp.user", "Username", { placeholder: "books@example.com" })}
+          ${fSecret("smtp.password", "Password")}
+          ${fText("smtp.sender", "Send from", { full: true, type: "email", inputmode: "email", placeholder: "books@example.com",
+            help: "The From address. Everyone adds it to their Kindle's Approved Personal Document E-mail List. Leave blank to use the username." })}</div></div>
+      <div class="fgroup"><h3>Send a test</h3>
+        <div class="field"><label for="smtp-to">Send a test email to</label>
+          <div class="row"><input class="input" id="smtp-to" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" value="${esc(S.adm.smtpTo || "")}">
+          <button type="button" class="btn btn-quiet" style="min-height:44px" data-action="adm-test" data-what="smtp">${icon("mail")}Send test email</button></div></div>
+        <span class="test-result" id="tr-smtp" role="status"></span></div>
+      ${saveBar()}</form>`;
+  },
+  users() {
+    const list = S.adm.users || [], meU = String(S.me.username || "").toLowerCase();
+    const rows = list.map((u) => {
+      const self = String(u.username).toLowerCase() === meU, name = u.display_name || u.username;
+      return `<tr><td class="u-c-name"><div class="u-name"><span class="avatar-btn" aria-hidden="true">${esc(initials(name))}</span>
+          <div style="min-width:0"><strong>${esc(name)}${self ? `<span class="you">(you)</span>` : ""}</strong><small>${esc(u.email || u.username)}</small></div></div></td>
+        <td class="u-c-user">${esc(u.username)}</td>
+        <td class="u-c-src"><span class="src ${esc(u.source)}"${u.source === "oidc" ? ` title="Single sign-on"` : ""}>${esc(sourceBadge(u.source))}</span></td>
+        <td class="u-c-admin"><button type="button" class="switch" role="switch" aria-checked="${!!u.is_admin}" aria-label="Admin: ${esc(name)}"
+          data-action="adm-user-admin" data-id="${esc(u.id)}" data-name="${esc(name)}"${self ? ` disabled title="You can't remove your own admin rights"` : ""}></button></td>
+        <td class="u-c-act"><div class="u-actions">${u.source === "local" ? `<button type="button" class="btn btn-quiet btn-sm" data-action="adm-user-reset" data-id="${esc(u.id)}" data-name="${esc(name)}">${icon("key")}Reset password</button>` : ""}
+          ${self ? "" : `<button type="button" class="btn btn-danger btn-sm" data-action="adm-user-remove" data-id="${esc(u.id)}" data-name="${esc(name)}">${icon("trash")}Remove</button>`}</div></td></tr>`;
+    }).join("");
+    return `${panelHead("Users", "Everyone who can sign in. Emby, Jellyfin, Plex, Google and single sign-on users show up here after their first sign-in.")}
+      <div class="fgroup" style="padding-top:var(--s4)">${list.length ? `<table class="utable"><caption class="sr-only">Users</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Signs in with</th><th scope="col">Admin</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${rows}</tbody></table>` : S.adm.usersErr ? `<p class="help-text">${esc(S.adm.usersErr)}</p>` : `<div class="sk" style="height:120px"></div>`}</div>
+      <form class="fgroup" id="adm-adduser" novalidate><h3>Add a user</h3><p>Creates a ${esc(BRAND.name)} account with a username and password. Share them with the person yourself.</p>
+        <div class="fgrid"><div class="field"><label for="nu-user">Username</label><input class="input" id="nu-user" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+          <div class="field"><label for="nu-name">Display name <span style="font-weight:400;color:var(--ink-muted)">(optional)</span></label><input class="input" id="nu-name" autocomplete="off"></div>
+          <div class="field"><label for="nu-pass">Password</label><input class="input" id="nu-pass" type="password" autocomplete="new-password" aria-describedby="nu-pass-h">
+            <p class="help-text" id="nu-pass-h">At least 8 characters.</p></div>
+          <div class="field" style="align-content:center"><div class="toggle-row" style="justify-content:flex-start"><button type="button" class="switch" role="switch" aria-checked="false" id="nu-admin" aria-labelledby="nu-admin-l" data-action="adm-toggle"></button>
+            <span id="nu-admin-l"><strong>Admin</strong><small>Can change these settings.</small></span></div></div></div>
+        <p class="form-error" id="nu-error" role="alert"></p>
+        <div><button class="btn btn-primary" type="submit">${icon("plus")}Add user</button></div></form>`;
+  },
+  about() {
+    const v = S.adm.settings, st = S.status || {}, a = st.auth || {};
+    const ways = [a.local && `${BRAND.name} accounts`, a.emby && "Emby", a.jellyfin && "Jellyfin", a.plex && "Plex", a.google && "Google",
+      a.oidc && (oidcGeneric() ? "Single sign-on" : `${oidcName()} (single sign-on)`)].filter(Boolean).join(", ") || "–";
+    return `${panelHead("About", "")}
+      <div class="fgroup"><dl class="about-dl"><dt>App</dt><dd>${esc(BRAND.name)}</dd><dt>Version</dt><dd>${esc(v.version || st.version || "")}</dd>
+        <dt>Sign-in</dt><dd>${esc(ways)}</dd><dt>Public address</dt><dd>${SV("app.public_url") ? esc(SV("app.public_url")) : "Not set"}</dd></dl></div>
+      <div class="fgroup"><p class="help-text" style="font-size:var(--t-sm)">${esc(BRAND.name)} ships no content or download sources — you connect your own.</p></div>`;
+  },
+};
+function binderySelects() {
+  const o = S.adm.options, det = (o && o.detected) || {};
+  const sets = [["bindery.root_folder_id", "Root folder", "rootFolders", "root_folder_id"],
+    ["bindery.quality_profile_id", "Quality profile", "qualityProfiles", "quality_profile_id"],
+    ["bindery.metadata_profile_id", "Metadata profile", "metadataProfiles", "metadata_profile_id"]];
+  return sets.map(([k, label, list, dk], i) => {
+    const items = (o && o[list]) || [];
+    const dn = (items.find((x) => String(x.id) === String(det[dk])) || {}).name;
+    const opts = [["", o ? `Automatic${dn ? ` (${dn})` : ""}` : S.adm.optionsErr ? "Automatic" : "Loading…"], ...items.map((x) => [String(x.id), x.name || `#${x.id}`])];
+    return fSelect(k, label, opts, { full: i === 0, disabled: !o,
+      help: i === 0 && !o && S.adm.optionsErr ? "Connect Bindery above (address and API key, then Save) to choose these." : "" });
+  }).join("");
+}
+async function loadBinderyOptions() {
+  try { S.adm.options = await api("GET", "/api/admin/bindery/options"); S.adm.optionsErr = ""; }
+  catch (e) { S.adm.options = null; S.adm.optionsErr = e.message; }
+  const box = $("#bindery-ids");
+  if (box && S.adm.section === "downloads") box.innerHTML = binderySelects();
+}
+function renderHealthBanner() {
+  const el = $("#adm-health");
+  if (!el) return;
+  const w = S.health || [];
+  el.innerHTML = w.length ? `<div class="health" role="region" aria-label="Server health">${w.map((x) => {
+    const [sec, label] = AREA[x.area] || ["", x.area];
+    const cls = x.level === "error" ? "err" : x.level === "warn" ? "warn" : "";
+    return `<div class="notice ${cls}">${icon(x.level === "info" ? "info" : "alert")}<span><strong>${esc(label)}:</strong> ${esc(x.message)}
+      ${sec && sec !== S.adm.section ? ` <a href="#/admin/${sec}">Fix in ${esc(ADM_SECTIONS.find((s) => s[0] === sec)[1])}</a>` : ""}</span></div>`;
+  }).join("")}</div>`
+    : `<div class="health"><div class="notice ok">${icon("check")}<span>Everything is connected and working.</span></div></div>`;
+}
+function renderAdminNav() {
+  const nav = $("#adm-nav");
+  if (!nav) return;
+  const worst = {};
+  healthIssues().forEach((w) => { const s = (AREA[w.area] || [])[0]; if (s && worst[s] !== "error") worst[s] = w.level; });
+  nav.innerHTML = ADM_SECTIONS.map(([id, label, ic]) => `<a href="#/admin/${id}"${id === S.adm.section ? ' aria-current="page"' : ""}>${icon(ic)}${label}${worst[id]
+    ? `<span class="nav-dot ${worst[id]}"><span class="sr-only">${worst[id] === "error" ? "(needs setup)" : "(needs attention)"}</span></span>` : ""}</a>`).join("");
+}
+function renderAdminPanel() {
+  const panel = $("#adm-panel"), sec = S.adm.section;
+  if (!panel || !S.adm.settings) return;
+  panel.innerHTML = ADM_RENDER[sec]();
+  S.adm.dirty = false;
+  const form = $("#adm-form");
+  if (form) {
+    form.addEventListener("submit", (e) => { e.preventDefault(); saveAdminForm(); });
+    form.addEventListener("input", (e) => { if (e.target.dataset.setting) S.adm.dirty = true; });
+    form.addEventListener("change", (e) => { if (e.target.dataset.setting) S.adm.dirty = true; });
+  }
+  const add = $("#adm-adduser");
+  if (add) add.addEventListener("submit", admAddUser);
+  if (sec === "downloads") loadBinderyOptions();
+  if (sec === "users" && !S.adm.users) loadUsers();
+}
+async function viewAdmin(section) {
+  const token = S.token;
+  if (!S.me.admin) {
+    main().innerHTML = emptyState("Only admins can see this", `Ask whoever runs ${BRAND.name} to change these settings.`,
+      `<a class="btn btn-primary" href="#/discover">${icon("compass")}Back to Discover</a>`);
+    return;
+  }
+  S.adm.section = ADM_SECTIONS.some(([id]) => id === section) ? section : "signin";
+  S.adm.users = null; S.adm.usersErr = "";
+  main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Admin settings</h1>
+      <p class="page-sub">Connect ${esc(BRAND.name)} to your services and choose who can sign in.</p></div></div>
+    <div id="adm-health"></div>
+    <div class="admin"><nav class="admin-nav" id="adm-nav" aria-label="Admin sections"></nav>
+      <section class="panel" id="adm-panel" aria-labelledby="adm-h"><div class="sk" style="height:28px;width:200px"></div>
+        <div class="sk sk-line" style="width:70%"></div><div class="sk" style="height:44px;margin-top:32px"></div><div class="sk" style="height:44px;margin-top:16px"></div></section></div>`;
+  renderAdminNav();
+  document.title = `Admin settings – ${BRAND.name}`;
+  try {
+    const [settings, health] = await Promise.all([api("GET", "/api/admin/settings"), api("GET", "/api/admin/health")]);
+    if (token !== S.token) return;
+    S.adm.settings = settings;
+    setHealth(health);
+    renderHealthBanner(); renderAdminNav(); renderAdminPanel();
+  } catch (e) { if (token === S.token && e.status !== 401) $("#adm-panel").innerHTML = errorState(e); }
+}
+function admToggle(sw) {
+  const on = sw.getAttribute("aria-checked") !== "true";
+  sw.setAttribute("aria-checked", String(on));
+  if (sw.dataset.setting) {
+    S.adm.dirty = true;
+    $$(`[data-when="${CSS.escape(sw.dataset.setting)}"]`).forEach((el) => (el.hidden = !on));
+  }
+}
+function collectAdminForm(form) {
+  const body = {};
+  for (const el of $$("[data-setting]", form)) {
+    const k = el.dataset.setting;
+    if (el.getAttribute("role") === "switch") body[k] = el.getAttribute("aria-checked") === "true";
+    else if (el.dataset.secret) { if (el.value.trim()) body[k] = el.value.trim(); }
+    else if (!el.disabled) body[k] = el.value.trim();
+  }
+  for (const [k, v] of Object.entries(body)) {
+    if (/(\.url|_url|\.issuer)$/.test(k) && v && !/^https?:\/\//i.test(v)) {
+      const el = $(`#${fid(k)}`);
+      throw Object.assign(new Error("Addresses start with http:// or https://"), { field: el });
+    }
+  }
+  if (body["smtp.port"] && !/^\d{1,5}$/.test(body["smtp.port"])) throw Object.assign(new Error("The port is a number, like 587."), { field: $(`#${fid("smtp.port")}`) });
+  return body;
+}
+async function saveAdminForm({ quiet = false } = {}) {
+  const form = $("#adm-form");
+  if (!form) return true;
+  let body;
+  try { body = collectAdminForm(form); } catch (e) { toast(e.message, "err"); if (e.field) { e.field.closest("[data-when]")?.removeAttribute("hidden"); e.field.focus(); } return false; }
+  const btn = form.querySelector("[type=submit]");
+  btn.setAttribute("aria-busy", "true"); btn.disabled = true;
+  try {
+    const r = await api("PUT", "/api/admin/settings", body);
+    const [settings, health, me, status] = await Promise.all([api("GET", "/api/admin/settings"), api("GET", "/api/admin/health"),
+      api("GET", "/api/me"), api("GET", "/api/status").catch(() => S.status)]);
+    S.adm.settings = settings; S.me = me; S.status = status;
+    setHealth(health);
+    if (S.adm.section === "downloads") S.adm.options = null;
+    const to = $("#smtp-to"); if (to) S.adm.smtpTo = to.value;
+    renderHealthBanner(); renderAdminNav(); renderAdminPanel();
+    // The server never lets every sign-in way be off: it turns local accounts back on. Say so.
+    const sentAllOff = Object.keys(body).some((k) => k.startsWith("auth.")) && Object.entries(body).every(([k, val]) => !k.startsWith("auth.") || val === false);
+    const relocked = sentAllOff && isOn("auth.local");
+    const msg = (r && r.message ? r.message : "Settings saved") + "." + (relocked ? ` Every way to sign in was off, so ${BRAND.name} accounts were turned back on.` : "");
+    if (!quiet || relocked) { toast(msg); if (!quiet) $("#adm-form [type=submit]")?.focus(); }
+    return true;
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, "err");
+    if (btn.isConnected) { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+    return false;
+  }
+}
+async function admTest(btn) {
+  const what = btn.dataset.what;
+  const to = $("#smtp-to") ? $("#smtp-to").value.trim() : "";
+  if (what === "smtp") S.adm.smtpTo = to;
+  if (what === "smtp" && to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { toast("That doesn't look like an email address.", "err"); $("#smtp-to").focus(); return; }
+  if (S.adm.dirty && !(await saveAdminForm({ quiet: true }))) return;
+  const out = $(`#tr-${CSS.escape(what)}`), b = $(`[data-action=adm-test][data-what="${CSS.escape(what)}"]`);
+  if (!out) return;
+  out.className = "test-result busy"; out.innerHTML = `${icon("refresh", "icon spin")}<span>Testing…</span>`;
+  if (b) b.disabled = true;
+  try {
+    const r = await api("POST", `/api/admin/test/${encodeURIComponent(what)}`, what === "smtp" ? { to } : {});
+    out.className = "test-result " + (r.ok ? "ok" : "fail");
+    out.innerHTML = `${icon(r.ok ? "check" : "alert")}<span>${esc(r.message || (r.ok ? "It works." : "That didn't work."))}</span>`;
+    if (r.ok) loadHealth().then(() => { renderHealthBanner(); renderAdminNav(); });
+  } catch (e) {
+    if (e.status === 401) return;
+    out.className = "test-result fail"; out.innerHTML = `${icon("alert")}<span>${esc(e.message)}</span>`;
+  } finally { if (b && b.isConnected) b.disabled = false; }
+}
+async function loadUsers() {
+  try { S.adm.users = await api("GET", "/api/admin/users"); S.adm.usersErr = ""; }
+  catch (e) { if (e.status === 401) return; S.adm.users = []; S.adm.usersErr = e.message; }
+  if (S.adm.section === "users" && $("#adm-panel")) {
+    const keep = ["nu-user", "nu-name", "nu-pass"].map((id) => [id, $("#" + id)?.value || ""]);
+    renderAdminPanel();
+    keep.forEach(([id, v]) => { if ($("#" + id)) $("#" + id).value = v; });
+  }
+}
+async function admAddUser(e) {
+  e.preventDefault();
+  const username = $("#nu-user").value.trim(), displayName = $("#nu-name").value.trim(), password = $("#nu-pass").value;
+  const admin = $("#nu-admin").getAttribute("aria-checked") === "true", err = $("#nu-error");
+  if (username.length < 2) { err.textContent = "Pick a username of at least 2 characters."; $("#nu-user").focus(); return; }
+  if (password.length < 8) { err.textContent = "Use at least 8 characters for the password."; $("#nu-pass").focus(); return; }
+  err.textContent = "";
+  const btn = e.target.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    const r = await api("POST", "/api/admin/users", { username, password, displayName: displayName || undefined, admin });
+    toast((r && r.message ? r.message : `Added ${username}`) + ".");
+    ["nu-user", "nu-name", "nu-pass"].forEach((id) => ($("#" + id).value = ""));
+    S.adm.users = await api("GET", "/api/admin/users");
+    renderAdminPanel();
+    $("#nu-user").focus();
+  } catch (ex) { if (ex.status !== 401) { err.textContent = ex.message; $("#nu-user").focus(); } btn.disabled = false; }
+}
+async function admUserAdmin(sw) {
+  if (sw.disabled) return;
+  const next = sw.getAttribute("aria-checked") !== "true";
+  sw.setAttribute("aria-checked", String(next));
+  try {
+    await api("PUT", `/api/admin/users/${encodeURIComponent(sw.dataset.id)}`, { admin: next });
+    toast(next ? `${sw.dataset.name} is now an admin.` : `${sw.dataset.name} is no longer an admin.`);
+  } catch (e) { sw.setAttribute("aria-checked", String(!next)); if (e.status !== 401) toast(e.message, "err"); }
+}
+async function admUserReset(btn) {
+  const pw = await askDialog({ title: `Reset ${btn.dataset.name}'s password`, text: "Set a new password and share it with them. They can change it later in Settings.",
+    inputLabel: "New password", confirm: "Reset password" });
+  if (!pw) return;
+  try { await api("PUT", `/api/admin/users/${encodeURIComponent(btn.dataset.id)}`, { password: pw }); toast(`Password reset for ${btn.dataset.name}.`); }
+  catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+}
+async function admUserRemove(btn) {
+  const ok = await askDialog({ title: `Remove ${btn.dataset.name}?`, text: "They won't be able to sign in any more. Books stay in the library.",
+    confirm: "Remove", danger: true });
+  if (!ok) return;
+  try {
+    await api("DELETE", `/api/admin/users/${encodeURIComponent(btn.dataset.id)}`);
+    toast(`Removed ${btn.dataset.name}.`);
+    S.adm.users = await api("GET", "/api/admin/users");
+    renderAdminPanel();
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+}
+/** Small confirm / password prompt. Resolves to true, the typed value, or null when cancelled. */
+function askDialog({ title, text, inputLabel, confirm, danger }) {
+  return new Promise((resolve) => {
+    const d = $("#dlg-ask");
+    let result = null;
+    d.innerHTML = `<form class="dlg" id="ask-form" novalidate><div class="dlg-head"><h2 class="display" id="ask-title">${esc(title)}</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close">${icon("x")}</button></div>
+      <div class="dlg-body"><p class="ask-text">${esc(text)}</p>
+        ${inputLabel ? `<div class="field" style="margin-top:16px"><label for="ask-input">${esc(inputLabel)}</label>
+          <input class="input" id="ask-input" type="password" autocomplete="new-password" aria-describedby="ask-h"><p class="help-text" id="ask-h">At least 8 characters.</p></div>` : ""}
+        <p class="form-error" id="ask-error" role="alert"></p>
+        <div class="dlg-actions"><button type="button" class="btn btn-quiet" data-action="close-dialog">Cancel</button>
+          <button type="submit" class="btn ${danger ? "btn-danger-solid" : "btn-primary"}">${esc(confirm)}</button></div></div></form>`;
+    d.addEventListener("close", () => resolve(result), { once: true });
+    $("#ask-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (inputLabel) {
+        const v = $("#ask-input").value;
+        if (v.length < 8) { $("#ask-error").textContent = "Use at least 8 characters."; $("#ask-input").focus(); return; }
+        result = v;
+      } else result = true;
+      d.close();
+    });
+    openDialog(d);
+    ($("#ask-input") || $("[type=submit]", d)).focus();
+  });
+}
+
+/* ---------- global click handling ---------- */
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-action],[data-scroll]");
+  if (!$("#menu").hidden && !e.target.closest("#menu") && !(menuAnchor && menuAnchor.contains(e.target))) closeMenu();
+  if (!t) return;
+  if (t.dataset.scroll) {
+    const el = document.getElementById(t.dataset.target);
+    el.scrollBy({ left: +t.dataset.scroll * el.clientWidth * 0.85, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    return;
+  }
+  const k = t.dataset.key, a = t.dataset.action;
+  switch (a) {
+    case "open": e.preventDefault(); openBook(k); break;
+    case "get": getBook(k, t); break;
+    case "read-menu": readMenu(t, k); break;
+    case "kindle": closeMenu(); sendToKindle(k); break;
+    case "kobo": openKobo(k); break;
+    case "close-menu": setTimeout(() => closeMenu(), 0); break;
+    case "close-dialog": closeDialog(t.closest("dialog")); break;
+    case "theme": setTheme(t.dataset.mode); break;
+    case "settings": closeDialog($("#dlg-book")); openSettings(); break;
+    case "signout": signOut(); break;
+    case "retry": route(); break;
+    case "author-foreign": openAuthorForeign(t.dataset.fid, t.dataset.name, t); break;
+    case "author": {
+      const b = S.books.get(k);
+      if (b.authorId) { closeDialog($("#dlg-book")); go("#/author/" + encodeURIComponent(b.authorId)); }
+      else if (b.authorForeignId) openAuthorForeign(b.authorForeignId, b.author, t);
+      else { closeDialog($("#dlg-book")); go("#/search?q=" + encodeURIComponent(b.author)); }
+      break;
+    }
+    case "filter": S.authorFilter = t.dataset.filter; renderAuthor(S.currentAuthor, S.currentAuthor.books.map((x) => S.books.get(keyOf(x))), false);
+      $(`[data-filter="${S.authorFilter}"]`).focus(); break;
+    case "follow": toggleFollow(t); break;
+    case "lib-view": libView(t); break;
+    case "lib-clear": libClear(); break;
+    case "go-admin": closeDialog(t.closest("dialog")); go("#/admin/" + t.dataset.section); break;
+    case "copy": copyText(t.dataset.copy); break;
+    case "adm-toggle": admToggle(t); break;
+    case "adm-test": admTest(t); break;
+    case "adm-user-admin": admUserAdmin(t); break;
+    case "adm-user-reset": admUserReset(t); break;
+    case "adm-user-remove": admUserRemove(t); break;
+    case "bio": { const b = $("#bio"); const open = b.classList.toggle("clamped"); t.textContent = open ? "Read more" : "Show less"; t.setAttribute("aria-expanded", String(!open)); break; }
+    case "syn": { const s = $("#syn-text"); const open = s.classList.toggle("clamped"); t.textContent = open ? "Read more" : "Show less"; t.setAttribute("aria-expanded", String(!open)); break; }
+  }
+});
+$("#account-btn").addEventListener("click", (e) => accountMenu(e.currentTarget));
+async function toggleFollow(sw) {
+  const next = sw.getAttribute("aria-checked") !== "true";
+  sw.setAttribute("aria-checked", String(next));
+  try {
+    const r = await api("PUT", `/api/authors/${encodeURIComponent(sw.dataset.id)}/follow`, { following: next });
+    S.currentAuthor.following = r.following;
+    const desc = $("#follow-desc");
+    desc.innerHTML = `<strong>${r.following ? "Following" : "Follow"} ${esc(sw.dataset.name)}</strong>${r.following ? "New books download automatically the moment they're released." : "Turn on to download their new books automatically when they come out."}`;
+    toast(r.following ? `Following ${sw.dataset.name}. New books will download automatically.` : `Stopped following ${sw.dataset.name}.`);
+  } catch (e) { sw.setAttribute("aria-checked", String(!next)); if (e.status !== 401) toast(e.message, "err"); }
+}
+// Keep data polling quiet while the tab is hidden; refresh when it's visible again.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && S.timer) { stopPolling(); route({ keepScroll: true }); } });
+
+/* ---------- auth ---------- */
+const oidcName = () => String((S.status && S.status.auth && S.status.auth.oidcName) || "").trim() || "Single sign-on";
+const oidcGeneric = () => oidcName().toLowerCase() === "single sign-on";
+const SIGNIN_ERRORS = {
+  "google-cancelled": () => "Google sign-in was cancelled. Try again, or use another way to sign in.",
+  "google-failed": () => "Google sign-in didn't work this time. Try again in a moment.",
+  "google-not-allowed": () => "That Google account isn't allowed here. Ask your admin to add it.",
+  "oidc-cancelled": () => `${oidcGeneric() ? "Single sign-on" : `Sign-in with ${oidcName()}`} was cancelled. Try again, or use another way to sign in.`,
+  "oidc-failed": () => `${oidcGeneric() ? "Single sign-on" : `Sign-in with ${oidcName()}`} didn't work this time. Try again in a moment.`,
+  "oidc-not-allowed": () => `That ${oidcGeneric() ? "single sign-on" : oidcName()} account isn't allowed here. Ask your admin to add it.`,
+  "plex-cancelled": () => "Plex sign-in was cancelled. Try again, or use another way to sign in.",
+  "plex-failed": () => "Plex sign-in didn't work this time. Try again in a moment.",
+  "plex-not-allowed": () => "That Plex account doesn't have access to this library's Plex server. Ask your admin.",
+};
+const signinMessage = (code) => (Object.hasOwn(SIGNIN_ERRORS, code) ? SIGNIN_ERRORS[code]() : "Sign-in didn't work. Try again.");
+const orList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+function configureSignIn() {
+  const a = (S.status && S.status.auth) || { local: true };
+  const name = oidcName();
+  const kinds = [a.local && BRAND.name, a.emby && "Emby", a.jellyfin && "Jellyfin"].filter(Boolean);
+  const providers = [a.plex && "Plex", a.google && "Google", a.oidc && (oidcGeneric() ? "single sign-on" : name)].filter(Boolean);
+  const form = kinds.length > 0 || providers.length === 0;
+  $("#si-sub").textContent = `Use your ${orList(kinds.length ? kinds : providers.length ? providers : [BRAND.name])} account.`;
+  $("#signin-form").hidden = !form;
+  $("#si-plex").hidden = !a.plex;
+  $("#si-google").hidden = !a.google;
+  $("#si-oidc").hidden = !a.oidc;
+  $("#si-oidc-label").textContent = `Continue with ${name}`;
+  $("#si-or").hidden = !(providers.length && form);
+}
+function showAuthScreen(setup) {
+  S.me = null; stopPolling();
+  $$("dialog[open]").forEach((d) => d.close());
+  $("#app").hidden = true; $("#signin").hidden = false;
+  $("#signin-box").hidden = setup; $("#setup-form").hidden = !setup;
+}
+function showSignIn() {
+  if (S.status && S.status.setupRequired) { showSetup(); return; }
+  showAuthScreen(false);
+  configureSignIn();
+  document.title = `Sign in – ${BRAND.name}`;
+  setTimeout(() => { const f = $("#signin-form").hidden ? $("#si-providers a:not([hidden])") : $("#si-user"); f?.focus(); }, 0);
+}
+function showSetup() {
+  showAuthScreen(true);
+  document.title = `Set up ${BRAND.name}`;
+  setTimeout(() => $("#su-name").focus(), 0);
+}
+function showApp(me) {
+  S.me = me;
+  $("#signin").hidden = true; $("#app").hidden = false;
+  document.title = BRAND.name;
+  updateAvatar();
+  if (!location.hash) history.replaceState(null, "", "#/discover");
+  route();
+  loadHealth();
+}
+$("#signin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector("[type=submit]"), err = $("#si-error");
+  const username = $("#si-user").value.trim(), password = $("#si-pass").value;
+  if (!username) { err.textContent = "Enter your username."; $("#si-user").focus(); return; }
+  err.textContent = ""; $("#si-notice").hidden = true; btn.disabled = true; btn.textContent = "Signing in…";
+  try {
+    await api("POST", "/api/login", { username, password });
+    const me = await api("GET", "/api/me");
+    $("#si-pass").value = "";
+    showApp(me);
+    toast(`Welcome to ${BRAND.name}, ${me.name}.`);
+  } catch (ex) { err.textContent = ex.message; $("#si-pass").focus(); }
+  finally { btn.disabled = false; btn.textContent = "Sign in"; }
+});
+$("#setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector("[type=submit]"), err = $("#su-error");
+  const displayName = $("#su-name").value.trim(), username = $("#su-user").value.trim(), password = $("#su-pass").value;
+  const fail = (msg, el) => { err.textContent = msg; el.focus(); };
+  if (username.length < 2) return fail("Pick a username of at least 2 characters.", $("#su-user"));
+  if (password.length < 8) return fail("Use at least 8 characters for the password.", $("#su-pass"));
+  if (password !== $("#su-pass2").value) return fail("The passwords don't match.", $("#su-pass2"));
+  err.textContent = ""; btn.disabled = true; btn.textContent = "Creating your account…";
+  try {
+    await api("POST", "/api/setup", { username, password, displayName: displayName || undefined,
+      setupToken: new URLSearchParams(location.search).get("setup") || undefined });
+    if (S.status) S.status.setupRequired = false;
+    const me = await api("GET", "/api/me");
+    $("#su-pass").value = $("#su-pass2").value = "";
+    history.replaceState(null, "", location.pathname + "#/admin/signin");
+    showApp(me);
+    toast("Your admin account is ready. Next, connect Bindery and Hardcover.");
+  } catch (ex) {
+    if (ex.status === 409) { if (S.status) S.status.setupRequired = false; showSignIn(); $("#si-error").textContent = "Setup is already done. Sign in instead."; }
+    else fail(ex.message, $("#su-user"));
+  } finally { btn.disabled = false; btn.textContent = "Create admin account"; }
+});
+async function signOut() {
+  closeMenu();
+  try { await api("POST", "/api/logout"); } catch { /* signed out either way */ }
+  S.books.clear(); S.health = []; S.adm.settings = null; S.adm.options = null;
+  showSignIn();
+  toast("Signed out.");
+}
+
+/* ---------- boot ---------- */
+(async function boot() {
+  $$('[data-brand="name"]').forEach((el) => (el.textContent = BRAND.name));
+  $$('[data-brand="tagline"]').forEach((el) => (el.textContent = BRAND.tagline));
+  document.title = BRAND.name;
+  // decorative spines on the sign-in panel
+  const tones = ["--tone-1", "--tone-2", "--tone-3", "--tone-4", "--tone-5", "--brand-gilt", "--tone-0"];
+  $("#spines").innerHTML = Array.from({ length: 13 }, (_, i) => {
+    const h = 70 + ((i * 37) % 60), w = 18 + ((i * 13) % 14);
+    return `<span style="height:${h}%;width:${w}px;background:var(${tones[i % tones.length]});${i % 5 === 3 ? "transform:rotate(-8deg);transform-origin:bottom right;margin-left:6px" : ""}"></span>`;
+  }).join("");
+  // ?signin=<provider>-… comes back from a Google / SSO / Plex redirect: remember it, then clean the URL.
+  const params = new URLSearchParams(location.search);
+  const signinErr = params.get("signin");
+  if (signinErr !== null) {
+    params.delete("signin");
+    const rest = params.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  }
+  try { S.status = await api("GET", "/api/status"); } catch { S.status = null; }
+  if (S.status && S.status.setupRequired) { showSetup(); return; }
+  try { showApp(await api("GET", "/api/me")); }
+  catch (e) { if (e.status !== 401) showSignIn(); }
+  if (signinErr !== null && !S.me) {
+    const n = $("#si-notice");
+    n.innerHTML = `${icon("alert")}<span>${esc(signinMessage(signinErr))}</span>`;
+    n.hidden = false;
+  }
+})();
+</script>
+</body>
+</html>
