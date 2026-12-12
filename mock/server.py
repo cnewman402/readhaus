@@ -126,6 +126,7 @@ SETTINGS_DEFAULT = {
     "oidc.client_id": "5d1c0a7e-demo-client", "oidc.client_secret": "s3cret", "oidc.scopes": "openid email profile",
     "oidc.allowed": "@example.com", "oidc.admin_group": "",
     "nyt.api_key": "nyt-demo-key", "metadata.fallback": "true",
+    "apple.charts": "true", "apple.covers": "true", "apple.details": "true", "apple.country": "us",
     "library.ebook_only": "true", "sab.url": "http://sabnzbd:8080", "sab.api_key": "sab-demo-key",
     "auth.plex": "true", "plex.server_url": "http://192.168.1.30:32400", "plex.allowed": "", "plex.client_id": "mock-plex-client",
 }
