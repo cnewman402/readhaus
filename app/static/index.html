@@ -238,21 +238,14 @@ button.cover:hover { transform: translateY(-3px); box-shadow: 0 2px 2px rgba(15,
 .card-sub .linkish { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .card-sub .year { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
 .card-action { margin-top: var(--s3); }
-/* NYT Best Sellers: list rank on the cover's top-left corner (the status ribbon owns the right) */
-.rank { position: absolute; left: 8px; top: 8px; z-index: 1; min-width: 28px; padding: 3px 7px; border-radius: 999px; text-align: center;
-  font-size: 0.72rem; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface);
-  box-shadow: 0 1px 3px rgba(15,27,45,.35); }
-/* Top 10: big outlined numerals beside the covers */
-.shelf.top10 { grid-auto-columns: 238px; }
-.t10 { display: flex; align-items: flex-start; }
-.t10-num { flex: none; width: 86px; margin-right: -10px; padding-top: 126px; text-align: right; font-family: var(--font-display);
-  font-weight: 700; font-size: 8.5rem; line-height: .8; letter-spacing: -.06em; font-variant-numeric: lining-nums;
-  color: var(--surface); -webkit-text-stroke: 3px var(--accent); paint-order: stroke fill; user-select: none; }
-.t10 .card { flex: 1; min-width: 0; position: relative; z-index: 1; }
-.t10 .rank { display: none; }
-.t10-num { display: flex; justify-content: flex-end; }
-.t10-num.two { font-size: 7.2rem; letter-spacing: -.14em; padding-top: 140px; }
-@media (max-width: 760px) { .shelf.top10 { grid-auto-columns: 192px; } .t10-num { width: 66px; font-size: 6.4rem; padding-top: 100px; } .t10-num.two { font-size: 5.4rem; padding-top: 112px; } }
+/* Ranked shelves (Top 10, NYT): a slim bookmark ribbon hanging from the cover's top-left (status badge owns the right) */
+.rank { position: absolute; left: 10px; top: -2px; z-index: 2; width: 28px; height: 42px; padding-top: 10px; box-sizing: border-box;
+  display: flex; justify-content: center; align-items: flex-start;
+  font-family: var(--font-display); font-weight: 600; font-size: 0.95rem; line-height: 1; font-variant-numeric: lining-nums;
+  color: var(--accent-ink); background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  box-shadow: 0 2px 6px rgba(15,27,45,.35); letter-spacing: -.01em; }
+.rank::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: rgba(255,255,255,.25); }
 .card-weeks { margin-top: 2px; font-size: var(--t-xs); color: var(--ink-muted); }
 .section-sub { margin-top: 2px; font-size: var(--t-sm); color: var(--ink-muted); }
 .status-pill { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 var(--s2);
@@ -889,7 +882,8 @@ const keyOf = (b) => (b.foreignId ? "f:" + b.foreignId : "l:" + (b.id ?? b.libra
 function remember(b) {
   const k = keyOf(b);
   const prev = S.books.get(k);
-  const merged = prev ? Object.assign(prev, b) : b;
+  const merged = prev ? Object.assign(prev, b) : { ...b };
+  delete merged.rank; delete merged.weeks;      // shelf-specific, never shared between shelves
   if (merged.libraryId && !merged.id) merged.id = merged.libraryId;
   S.books.set(k, merged);
   return merged;
@@ -944,11 +938,12 @@ function cardAction(b, k) {
   }
 }
 function card(b) {
+  // rank / weeks belong to the shelf this card is on, not to the book: read them before merging
+  const rank = Math.trunc(Number(b.rank) || 0), weeks = Math.trunc(Number(b.weeks) || 0);
   b = remember(b);
   const k = esc(keyOf(b));
-  const rank = Math.trunc(Number(b.rank) || 0), weeks = Math.trunc(Number(b.weeks) || 0);  // NYT Best Sellers only
   return `<article class="card" data-card="${k}">
-    <button class="cover" data-action="open" data-key="${k}" tabindex="-1" aria-hidden="true">${coverInner(b)}${rank > 0 ? `<span class="rank">#${rank}</span>` : ""}${badge(b)}</button>
+    <button class="cover" data-action="open" data-key="${k}" tabindex="-1" aria-hidden="true">${coverInner(b)}${rank > 0 ? `<span class="rank">${rank}</span>` : ""}${badge(b)}</button>
     ${b.state === "downloading" ? progressBar(b) : ""}
     <div class="card-meta">
       <h3 class="card-title">${rank > 0 ? `<span class="sr-only">Number ${rank}: </span>` : ""}<button class="linkish" data-action="open" data-key="${k}">${esc(b.title)}</button></h3>
@@ -1077,9 +1072,7 @@ async function viewDiscover() {
       <div class="section-head"><div><h2 class="section-title display" id="sh-${i}">${esc(s.title)}</h2>${sectionNote(s) ? `<p class="section-sub">${esc(sectionNote(s))}</p>` : ""}</div>
         <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} left">${icon("left")}</button>
         <button class="icon-btn" data-scroll="1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} right">${icon("right")}</button></div></div>
-      <div class="shelf${s.top10 ? " top10" : ""}" id="shelf-${i}">${s.top10
-        ? s.books.map((b, n) => `<div class="t10"><span class="t10-num${n >= 9 ? " two" : ""}" aria-hidden="true">${n + 1}</span>${card(b)}</div>`).join("")
-        : s.books.map(card).join("")}</div></section>`;
+      <div class="shelf${s.top10 ? " top10" : ""}" id="shelf-${i}">${s.books.map(card).join("")}</div></section>`;
     const authors = (d.authors || []).length ? `<section class="section" aria-labelledby="sh-au">
       <div class="section-head"><h2 class="section-title display" id="sh-au">Popular authors</h2>
         <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-au" aria-label="Scroll authors left">${icon("left")}</button>
