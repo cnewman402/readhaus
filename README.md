@@ -27,7 +27,7 @@ Prowlarr indexers and download client.
 
 | | |
 |---|---|
-| **Discover** | Trending, popular new releases, all-time favorites, popular authors, and a ranked **Top 10 this week** shelf (most-read this week) - or the NYT Best Sellers lists if you have a key |
+| **Discover** | Trending, popular new releases, all-time favorites, popular authors, and a ranked **Top 10 this week** shelf (Apple Books' Top Paid chart) - or the NYT Best Sellers lists if you have a key |
 | **Search** | Books and authors, with covers |
 | **Book pages** | Synopsis, series, pages, rating, genres, and one button to get it |
 | **Follow authors** | New books by followed authors arrive automatically |
@@ -109,6 +109,7 @@ Every setting can be set in `.env` **or** in **Admin settings** (values saved in
 | Bindery folder / profiles | `BINDERY_ROOT_FOLDER_ID`, `BINDERY_QUALITY_PROFILE_ID`, `BINDERY_METADATA_PROFILE_ID` | *(detected)* | Leave blank to detect automatically |
 | E-books only | `EBOOK_ONLY` | `true` | Every 30 min, keeps Bindery from downloading audiobooks (indexer categories, defaults, reject words, per-book type) |
 | SABnzbd (optional) | `SABNZBD_URL`, `SABNZBD_API_KEY` | | With E-books only on, SABnzbd aborts any download that contains audio files |
+| Apple Books | `APPLE_CHARTS`, `APPLE_COVERS`, `APPLE_DETAILS`, `APPLE_COUNTRY` | `true`, `true`, `true`, `us` | Top 10 from Apple Books' Top Paid chart, publisher covers, and ratings/synopses when Hardcover has none. Free, no key |
 | Hardcover token | `HARDCOVER_TOKEN` | | https://hardcover.app/account/api |
 | Open Library fallback | `METADATA_FALLBACK` | `true` | Used when there's no Hardcover token or it expired |
 | NYT Best Sellers | `NYT_API_KEY` | | https://developer.nytimes.com/get-started |
