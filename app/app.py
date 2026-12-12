@@ -663,8 +663,9 @@ _cache: dict = {}
 BOOK_FIELDS = "id title slug release_year users_read_count image { url } contributions(limit: 1) { author { name slug } }"
 
 
-_hc_calls: list = []          # times of recent Hardcover requests (it allows about 60 a minute)
+_hc_calls: list = []          # times of recent Hardcover requests (it allows 60 a minute, 10 at once, 5,000 a day)
 _hc_gate = asyncio.Lock()
+_hc_conc = asyncio.Semaphore(4)
 
 
 async def _hc_slot():
@@ -684,7 +685,7 @@ async def hc(query: str) -> dict:
         raise HTTPException(503, "Book discovery needs a Hardcover token. An admin can add one in Settings.")
     for attempt in range(3):
         await _hc_slot()
-        async with httpx.AsyncClient(timeout=30) as c:
+        async with _hc_conc, httpx.AsyncClient(timeout=30) as c:
             r = await c.post("https://api.hardcover.app/v1/graphql", json={"query": query},
                              headers={"authorization": f"Bearer {token}"})
         if r.status_code in (401, 403):
@@ -697,9 +698,12 @@ async def hc(query: str) -> dict:
             await asyncio.sleep(min(max(wait, 3 * (attempt + 1)), 20))   # Hardcover says slow down: wait, then retry
             continue
         try:
-            return r.json().get("data") or {}
+            j = r.json()
         except ValueError:
-            return {}
+            j = {}
+        if r.status_code == 200 and j.get("data") is not None:
+            return j["data"] or {}
+        await asyncio.sleep(2 * (attempt + 1))      # error or empty reply: wait and try again
     raise httpx.HTTPError("Hardcover is busy right now")   # callers keep what they had instead of saving blanks
 
 
@@ -928,6 +932,7 @@ async def apple_lookup(title: str, author: str) -> sqlite3.Row | None:
         except (httpx.HTTPError, ValueError):
             res = None
     if res is None:
+        print(f"[readhaus] Apple Books lookup failed for {title!r} (status {getattr(r, 'status_code', '?') if 'r' in dir() else '?'})", flush=True)
         return None                 # Apple busy or unreachable: try again another time
     want, last = _norm(title), (author or "").lower().split(" ")[-1]
     hit = next((x for x in res if _norm(x.get("trackName", "")) == want
@@ -974,9 +979,30 @@ def _clean_chart_title(t: str) -> str:
 async def apple_top10() -> list:
     """Apple Books Top Paid chart, matched to Hardcover so book pages keep series, pages and ratings."""
     cc = get("apple.country") or "us"
-    async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
-        r = await c.get(f"https://rss.applemarketingtools.com/api/v2/{cc}/books/top-paid/25/books.json")
-    feed = (r.json().get("feed") or {}).get("results", []) if r.status_code == 200 else []
+    saved_file = DATA / f"apple-chart-{cc}.json"
+    feed = []
+    for attempt in range(2):        # Apple's chart server is sometimes slow: try twice
+        try:
+            async with httpx.AsyncClient(timeout=25, follow_redirects=True) as c:
+                r = await c.get(f"https://rss.applemarketingtools.com/api/v2/{cc}/books/top-paid/25/books.json")
+            feed = (r.json().get("feed") or {}).get("results", []) if r.status_code == 200 else []
+        except (httpx.HTTPError, ValueError) as e:
+            print(f"[readhaus] Apple Books chart attempt {attempt + 1} failed: {type(e).__name__}", flush=True)
+        if feed:
+            break
+    if feed:
+        try:
+            saved_file.write_text(json.dumps({"t": time.time(), "feed": feed}))
+        except OSError:
+            pass
+    else:                            # use the last chart we got (Apple's chart only changes a few times a day)
+        try:
+            saved = json.loads(saved_file.read_text())
+            if saved.get("t", 0) > time.time() - 2 * 86400:
+                feed = saved.get("feed") or []
+                print("[readhaus] Using the saved Apple Books chart", flush=True)
+        except (OSError, ValueError):
+            pass
 
     async def one(x):
         title = _clean_chart_title(x.get("name", ""))
@@ -1052,6 +1078,23 @@ async def refresh_discover() -> dict | None:
                 _cache["t"] = time.time() - 5.5 * 3600      # keep the saved shelves, try again in 30 minutes
                 return _cache["data"]
             raise HTTPException(503, "Hardcover is busy right now - try again in a minute.")
+        old = _cache.get("data") or {}
+        prev = {sec["title"]: sec for sec in old.get("sections", [])}
+        missing = 0
+        for i, sec in enumerate(data["sections"]):
+            if not sec["books"]:
+                missing += 1
+                if prev.get(sec["title"], {}).get("books"):
+                    data["sections"][i] = prev[sec["title"]]        # keep the last good version of this shelf
+        # Apple's chart didn't come back this time: keep the last Apple Top 10 rather than switching lists
+        if flag("apple.charts") and data["sections"] and prev.get("Top 10 this week", {}).get("source") == "apple" \
+                and data["sections"][0].get("title") == "Top 10 this week" and data["sections"][0].get("source") != "apple":
+            data["sections"][0] = prev["Top 10 this week"]
+            missing += 1
+        if not data.get("authors") and old.get("authors"):
+            data["authors"], missing = old["authors"], missing + 1
+        if missing:
+            fresh_for = 300                                            # something came back empty: retry in 5 minutes
         if any(sec["books"] for sec in data["sections"]):
             _cache.update(t=time.time() - (6 * 3600 - fresh_for), data=data)
             try:
@@ -1113,7 +1156,8 @@ async def build_discover() -> tuple[dict, int]:
             return []
         try:
             return await apple_top10()
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as e:
+            print(f"[readhaus] Apple Books chart unavailable: {type(e).__name__}: {e}", flush=True)
             return []
 
     apple_top, month_ids, week_ids, new_r, classics_r, authors_r = await asyncio.gather(
