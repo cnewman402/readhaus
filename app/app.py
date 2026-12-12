@@ -1,0 +1,1435 @@
+"""Readhaus - your household's library, at home.
+
+A friendly front end for a self-hosted book stack. Readers discover, search, follow authors,
+get books and send them to their e-readers. Bindery (with your own Prowlarr indexers and
+download client) does the grabbing; Hardcover provides book information.
+
+Ships no content and no download sources: you connect your own.
+"""
+import asyncio, base64, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
+from email.message import EmailMessage
+from pathlib import Path
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+VERSION = "0.2.0"
+DATA = Path(os.environ.get("DATA_DIR", "/data"))
+DATA.mkdir(parents=True, exist_ok=True)
+HARDCOVER_TOKEN_URL = "https://hardcover.app/account/api"
+
+# ---------------------------------------------------------------- settings
+# Every setting can come from the admin page (stored in /data/readhaus.db) or from an
+# environment variable. Values saved in the admin page win.
+SETTINGS = {
+    # key: (env var, default, secret)
+    "app.public_url": ("PUBLIC_URL", "", False),
+    "auth.local": ("AUTH_LOCAL", "true", False),
+    "auth.emby": ("AUTH_EMBY", "false", False),
+    "auth.google": ("AUTH_GOOGLE", "false", False),
+    "auth.jellyfin": ("AUTH_JELLYFIN", "false", False),
+    "auth.oidc": ("AUTH_OIDC", "false", False),
+    "auth.plex": ("AUTH_PLEX", "false", False),
+    "emby.url": ("EMBY_URL", "", False),
+    "jellyfin.url": ("JELLYFIN_URL", "", False),
+    "oidc.name": ("OIDC_NAME", "Single sign-on", False),      # button label, e.g. "Authentik", "Microsoft"
+    "oidc.issuer": ("OIDC_ISSUER", "", False),                # e.g. https://auth.example.com/application/o/readhaus/
+    "oidc.client_id": ("OIDC_CLIENT_ID", "", False),
+    "oidc.client_secret": ("OIDC_CLIENT_SECRET", "", True),
+    "oidc.scopes": ("OIDC_SCOPES", "openid email profile", False),
+    "oidc.allowed": ("OIDC_ALLOWED", "", False),              # blank = anyone your provider lets sign in
+    "oidc.admin_group": ("OIDC_ADMIN_GROUP", "", False),      # members of this group become admins
+    "plex.server_url": ("PLEX_SERVER_URL", "", False),        # only people with access to this server may sign in
+    "plex.allowed": ("PLEX_ALLOWED", "", False),              # optional extra allow-list of Plex usernames/emails
+    "plex.client_id": ("PLEX_CLIENT_ID", "", False),          # generated automatically
+    "google.client_id": ("GOOGLE_CLIENT_ID", "", False),
+    "google.client_secret": ("GOOGLE_CLIENT_SECRET", "", True),
+    "google.allowed": ("GOOGLE_ALLOWED", "", False),          # emails and/or @domain.com, comma separated
+    "hardcover.token": ("HARDCOVER_TOKEN", "", True),
+    "metadata.fallback": ("METADATA_FALLBACK", "true", False),  # use Open Library when Hardcover isn't available
+    "nyt.api_key": ("NYT_API_KEY", "", True),                   # optional: NYT Best Sellers shelves
+    "bindery.url": ("BINDERY_URL", "http://bindery:8787", False),
+    "bindery.api_key": ("BINDERY_API_KEY", "", True),
+    "bindery.root_folder_id": ("BINDERY_ROOT_FOLDER_ID", "", False),       # blank = detect
+    "bindery.quality_profile_id": ("BINDERY_QUALITY_PROFILE_ID", "", False),
+    "bindery.metadata_profile_id": ("BINDERY_METADATA_PROFILE_ID", "", False),
+    "smtp.host": ("SMTP_HOST", "", False),
+    "smtp.port": ("SMTP_PORT", "587", False),
+    "smtp.security": ("SMTP_SECURITY", "starttls", False),     # starttls | ssl | none
+    "smtp.user": ("SMTP_USER", "", False),
+    "smtp.password": ("SMTP_PASSWORD", "", True),
+    "smtp.sender": ("SMTP_SENDER", "", False),
+}
+
+
+def db() -> sqlite3.Connection:
+    c = sqlite3.connect(DATA / "readhaus.db")
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def init_db():
+    with db() as c:
+        c.execute("create table if not exists settings(key text primary key, value text)")
+        c.execute("""create table if not exists users(
+            id integer primary key autoincrement, username text unique collate nocase,
+            display_name text, source text not null, password_hash text default '',
+            email text default '', is_admin integer default 0, kindle text default '',
+            created_at text default current_timestamp)""")
+        # migrate the pre-release database (users = Emby accounts + Kindle address)
+        old = DATA / "app.db"
+        if old.exists():
+            try:
+                with sqlite3.connect(old) as o:
+                    for name, kindle in o.execute("select name, kindle from users"):
+                        c.execute("insert or ignore into users(username, display_name, source, kindle) "
+                                  "values (?,?, 'emby', ?)", (name, name, kindle or ""))
+                old.rename(DATA / "app.db.migrated")
+            except sqlite3.Error:
+                pass
+
+
+init_db()
+
+
+def get(key: str) -> str:
+    with db() as c:
+        row = c.execute("select value from settings where key=?", (key,)).fetchone()
+    if row is not None and row[0] != "":
+        return row[0]
+    env, default, _ = SETTINGS[key]
+    return os.environ.get(env, default)
+
+
+def flag(key: str) -> bool:
+    return get(key).strip().lower() in ("1", "true", "yes", "on")
+
+
+def put(key: str, value: str):
+    with db() as c:
+        c.execute("insert into settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value",
+                  (key, value))
+
+
+def _secret() -> str:
+    f = DATA / ".session_secret"
+    if not f.exists():
+        f.write_text(secrets.token_hex(32))
+        f.chmod(0o600)
+    return f.read_text()
+
+
+# ---------------------------------------------------------------- passwords & users
+def hash_pw(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 240_000)
+    return "pbkdf2$240000$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(dk).decode()
+
+
+def check_pw(pw: str, stored: str) -> bool:
+    try:
+        _, n, salt, dk = stored.split("$")
+        new = hashlib.pbkdf2_hmac("sha256", pw.encode(), base64.b64decode(salt), int(n))
+        return hmac.compare_digest(new, base64.b64decode(dk))
+    except Exception:
+        return False
+
+
+def admin_exists() -> bool:
+    with db() as c:
+        return c.execute("select 1 from users where is_admin=1 limit 1").fetchone() is not None
+
+
+def upsert_user(username: str, source: str, display: str = "", email: str = "", admin: bool | None = None) -> sqlite3.Row:
+    with db() as c:
+        row = c.execute("select * from users where username=?", (username,)).fetchone()
+        if not row:
+            c.execute("insert into users(username, display_name, source, email, is_admin) values (?,?,?,?,?)",
+                      (username, display or username, source, email, int(bool(admin))))
+        elif admin is not None and source in ("emby", "jellyfin", "plex", "oidc"):
+            c.execute("update users set is_admin=? where id=?", (int(admin), row["id"]))  # follow Emby's admin flag
+        return c.execute("select * from users where username=?", (username,)).fetchone()
+
+
+app = FastAPI(title="Readhaus", version=VERSION)
+app.add_middleware(SessionMiddleware, secret_key=_secret(), max_age=60 * 60 * 24 * 60, same_site="lax",
+                   https_only=os.environ.get("COOKIE_SECURE", "false").lower() == "true")
+
+
+def current(req: Request) -> sqlite3.Row:
+    uid = req.session.get("uid")
+    if uid:
+        with db() as c:
+            row = c.execute("select * from users where id=?", (uid,)).fetchone()
+        if row:
+            return row
+    raise HTTPException(401, "Please sign in")
+
+
+def user(req: Request) -> str:
+    return current(req)["display_name"]
+
+
+def admin(req: Request) -> sqlite3.Row:
+    u = current(req)
+    if not u["is_admin"]:
+        raise HTTPException(403, "Only admins can do that")
+    return u
+
+
+def login_session(req: Request, row: sqlite3.Row):
+    req.session.clear()
+    req.session.update(uid=row["id"])
+
+
+# simple sign-in throttle: 8 failed attempts per IP per 10 minutes
+_fails: dict = {}
+
+
+def throttle(req: Request, failed: bool = False):
+    ip = req.client.host if req.client else "?"
+    now = time.time()
+    hits = [t for t in _fails.get(ip, []) if now - t < 600]
+    if failed:
+        hits.append(now)
+    _fails[ip] = hits
+    if len(hits) >= 8:
+        raise HTTPException(429, "Too many attempts. Try again in a few minutes.")
+
+
+# ---------------------------------------------------------------- auth endpoints
+@app.get("/api/status")
+async def status():
+    return {"name": "Readhaus", "version": VERSION, "setupRequired": not admin_exists(),
+            "bookSource": "hardcover" if hc_ok() else ("openlibrary" if flag("metadata.fallback") else "none"),
+            "auth": {"local": flag("auth.local"), "emby": flag("auth.emby") and bool(get("emby.url")),
+                     "jellyfin": flag("auth.jellyfin") and bool(get("jellyfin.url")),
+                     "google": flag("auth.google") and bool(get("google.client_id")),
+                     "oidc": flag("auth.oidc") and bool(get("oidc.issuer") and get("oidc.client_id")),
+                     "oidcName": get("oidc.name") or "Single sign-on",
+                     "plex": flag("auth.plex")}}
+
+
+@app.post("/api/setup")
+async def setup(req: Request):
+    """First run only: create the first admin (a local account)."""
+    if admin_exists():
+        raise HTTPException(409, "Setup is already done")
+    b = await req.json()
+    # Only allow the first admin to be created from the local network (or with SETUP_TOKEN),
+    # so nobody on the internet can claim a fresh install.
+    import ipaddress
+    token = os.environ.get("SETUP_TOKEN", "")
+    try:
+        ip = ipaddress.ip_address(req.client.host if req.client else "0.0.0.0")
+        local = ip.is_private or ip.is_loopback
+    except ValueError:
+        local = False
+    if not local and not (token and hmac.compare_digest(token, str(b.get("setupToken", "")))):
+        raise HTTPException(403, "For safety, finish setup from your home network (or set SETUP_TOKEN).")
+    name, pw = (b.get("username") or "").strip(), b.get("password") or ""
+    if len(name) < 2 or len(pw) < 8:
+        raise HTTPException(400, "Pick a username and a password of at least 8 characters")
+    with db() as c:
+        c.execute("insert into users(username, display_name, source, password_hash, is_admin) values (?,?,?,?,1)",
+                  (name, b.get("displayName") or name, "local", hash_pw(pw)))
+        row = c.execute("select * from users where username=?", (name,)).fetchone()
+    put("auth.local", "true")
+    login_session(req, row)
+    return {"name": row["display_name"]}
+
+
+def _mb_header(kind: str, token: str = "") -> dict:
+    scheme = "Emby" if kind == "Emby" else "MediaBrowser"   # Jellyfin uses the MediaBrowser scheme
+    v = (f'{scheme} Client="Readhaus", Device="Readhaus server", DeviceId="readhaus", Version="{VERSION}"'
+         + (f', Token="{token}"' if token else ""))
+    return {"X-Emby-Authorization": v} if kind == "Emby" else {"Authorization": v}
+
+
+async def mediaserver_auth(kind: str, username: str, password: str) -> dict | None:
+    """Check a username/password with Emby or Jellyfin (the same call their own apps use),
+    then sign straight back out so no session/device is left behind on the media server."""
+    url = get("emby.url" if kind == "Emby" else "jellyfin.url").rstrip("/")
+    if not url:
+        return None
+    base = f"{url}/emby" if kind == "Emby" else url
+    async with httpx.AsyncClient(timeout=15) as c:
+        try:
+            r = await c.post(f"{base}/Users/AuthenticateByName", headers=_mb_header(kind),
+                             json={"Username": username, "Pw": password})
+        except httpx.HTTPError:
+            return None
+        if r.status_code != 200:
+            return None
+        data = r.json()
+        token = data.get("AccessToken", "")
+        if token:
+            try:
+                await c.post(f"{base}/Sessions/Logout", headers=_mb_header(kind, token) | {"X-Emby-Token": token})
+            except httpx.HTTPError:
+                pass
+    return data.get("User")
+
+
+@app.post("/api/login")
+async def login(req: Request):
+    throttle(req)
+    b = await req.json()
+    name, pw = (b.get("username") or "").strip(), b.get("password") or ""
+    if not name:
+        raise HTTPException(400, "Enter your username")
+    with db() as c:
+        row = c.execute("select * from users where username=?", (name,)).fetchone()
+    if flag("auth.local") and row and row["source"] == "local" and row["password_hash"]:
+        if check_pw(pw, row["password_hash"]):
+            login_session(req, row)
+            return {"name": row["display_name"]}
+    else:
+        for kind, key, source in (("Emby", "auth.emby", "emby"), ("Jellyfin", "auth.jellyfin", "jellyfin")):
+            if not flag(key):
+                continue
+            u = await mediaserver_auth(kind, name, pw)
+            if u:
+                row = upsert_user(u["Name"], source, u["Name"],
+                                  admin=u.get("Policy", {}).get("IsAdministrator", False))
+                login_session(req, row)
+                return {"name": row["display_name"]}
+    throttle(req, failed=True)
+    raise HTTPException(401, "Wrong username or password")
+
+
+@app.post("/api/logout")
+async def logout(req: Request):
+    req.session.clear()
+    return {}
+
+
+def google_redirect_uri(req: Request) -> str:
+    base = get("app.public_url").rstrip("/") or str(req.base_url).rstrip("/")
+    return f"{base}/auth/google/callback"
+
+
+@app.get("/auth/google/login")
+async def google_login(req: Request):
+    if not (flag("auth.google") and get("google.client_id")):
+        raise HTTPException(404, "Google sign-in is not enabled")
+    state = secrets.token_urlsafe(24)
+    req.session["g_state"] = state
+    q = urlencode({"client_id": get("google.client_id"), "redirect_uri": google_redirect_uri(req),
+                   "response_type": "code", "scope": "openid email profile", "state": state,
+                   "prompt": "select_account"})
+    return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{q}")
+
+
+def google_allowed(email: str) -> bool:
+    rules = [r.strip().lower() for r in get("google.allowed").split(",") if r.strip()]
+    email = email.lower()
+    return any(email == r or (r.startswith("@") and email.endswith(r)) for r in rules)
+
+
+@app.get("/auth/google/callback")
+async def google_callback(req: Request, code: str = "", state: str = "", error: str = ""):
+    if error or not code or state != req.session.pop("g_state", None):
+        return RedirectResponse("/?signin=google-cancelled")
+    async with httpx.AsyncClient(timeout=20) as c:
+        tok = await c.post("https://oauth2.googleapis.com/token", data={
+            "code": code, "client_id": get("google.client_id"), "client_secret": get("google.client_secret"),
+            "redirect_uri": google_redirect_uri(req), "grant_type": "authorization_code"})
+        if tok.status_code != 200:
+            return RedirectResponse("/?signin=google-failed")
+        info = await c.get("https://openidconnect.googleapis.com/v1/userinfo",
+                           headers={"Authorization": f"Bearer {tok.json()['access_token']}"})
+    u = info.json() if info.status_code == 200 else {}
+    email = u.get("email", "")
+    if not (email and u.get("email_verified")) or not google_allowed(email):
+        return RedirectResponse("/?signin=google-not-allowed")
+    row = upsert_user(email, "google", u.get("name") or email, email=email)
+    login_session(req, row)
+    return RedirectResponse("/")
+
+
+def allowed_by(rules_csv: str, *ids: str) -> bool:
+    rules = [r.strip().lower() for r in rules_csv.split(",") if r.strip()]
+    ids_ = [i.lower() for i in ids if i]
+    return any(i == r or (r.startswith("@") and i.endswith(r)) for r in rules for i in ids_)
+
+
+def callback_uri(req: Request, provider: str) -> str:
+    base = get("app.public_url").rstrip("/") or str(req.base_url).rstrip("/")
+    return f"{base}/auth/{provider}/callback"
+
+
+# ---- OpenID Connect (Authentik, Authelia, Keycloak, Microsoft Entra / M365, Pocket ID, ...)
+_oidc_conf: dict = {}
+
+
+async def oidc_config() -> dict:
+    issuer = get("oidc.issuer").rstrip("/")
+    if _oidc_conf.get("issuer") != issuer:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(f"{issuer}/.well-known/openid-configuration")
+        r.raise_for_status()
+        _oidc_conf.clear()
+        _oidc_conf.update(r.json(), issuer=issuer)
+    return _oidc_conf
+
+
+@app.get("/auth/oidc/login")
+async def oidc_login(req: Request):
+    if not (flag("auth.oidc") and get("oidc.issuer") and get("oidc.client_id")):
+        raise HTTPException(404, "Single sign-on is not enabled")
+    try:
+        conf = await oidc_config()
+    except (httpx.HTTPError, ValueError):
+        return RedirectResponse("/?signin=oidc-failed")
+    state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    req.session.update(o_state=state, o_verifier=verifier)
+    q = urlencode({"client_id": get("oidc.client_id"), "redirect_uri": callback_uri(req, "oidc"),
+                   "response_type": "code", "scope": get("oidc.scopes") or "openid email profile",
+                   "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+    return RedirectResponse(f"{conf['authorization_endpoint']}?{q}")
+
+
+@app.get("/auth/oidc/callback")
+async def oidc_callback(req: Request, code: str = "", state: str = "", error: str = ""):
+    verifier = req.session.pop("o_verifier", None)
+    if error or not code or state != req.session.pop("o_state", None) or not verifier:
+        return RedirectResponse("/?signin=oidc-cancelled")
+    try:
+        conf = await oidc_config()
+        async with httpx.AsyncClient(timeout=20) as c:
+            tok = await c.post(conf["token_endpoint"], data={
+                "grant_type": "authorization_code", "code": code, "redirect_uri": callback_uri(req, "oidc"),
+                "client_id": get("oidc.client_id"), "client_secret": get("oidc.client_secret"),
+                "code_verifier": verifier})
+            tok.raise_for_status()
+            info = await c.get(conf["userinfo_endpoint"],
+                               headers={"Authorization": f"Bearer {tok.json()['access_token']}"})
+            info.raise_for_status()
+            u = info.json()
+    except (httpx.HTTPError, KeyError, ValueError):
+        return RedirectResponse("/?signin=oidc-failed")
+    if u.get("email_verified") is False:
+        return RedirectResponse("/?signin=oidc-not-allowed")
+    email = u.get("email") or ""
+    login_name = email or u.get("preferred_username") or u.get("upn") or u.get("sub", "")
+    if not login_name:
+        return RedirectResponse("/?signin=oidc-failed")
+    if get("oidc.allowed") and not allowed_by(get("oidc.allowed"), email, u.get("preferred_username", "")):
+        return RedirectResponse("/?signin=oidc-not-allowed")
+    groups = u.get("groups") or []
+    is_admin = bool(get("oidc.admin_group")) and get("oidc.admin_group") in groups
+    row = upsert_user(login_name, "oidc", u.get("name") or login_name, email=email,
+                      admin=is_admin if get("oidc.admin_group") else None)
+    login_session(req, row)
+    return RedirectResponse("/")
+
+
+# ---- Plex (sign in through plex.tv; limit to people who can see your Plex server)
+def plex_client_id() -> str:
+    cid = get("plex.client_id")
+    if not cid:
+        cid = "readhaus-" + secrets.token_hex(8)
+        put("plex.client_id", cid)
+    return cid
+
+
+def plex_headers(token: str = "") -> dict:
+    h = {"Accept": "application/json", "X-Plex-Product": "Readhaus", "X-Plex-Version": VERSION,
+         "X-Plex-Client-Identifier": plex_client_id()}
+    return h | ({"X-Plex-Token": token} if token else {})
+
+
+async def plex_machine_id() -> str:
+    url = get("plex.server_url").rstrip("/")
+    if not url:
+        return ""
+    async with httpx.AsyncClient(timeout=10, verify=False) as c:
+        r = await c.get(f"{url}/identity", headers={"Accept": "application/json"})
+    r.raise_for_status()
+    return (r.json().get("MediaContainer") or {}).get("machineIdentifier", "")
+
+
+@app.get("/auth/plex/login")
+async def plex_login(req: Request):
+    if not flag("auth.plex"):
+        raise HTTPException(404, "Plex sign-in is not enabled")
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.post("https://plex.tv/api/v2/pins", params={"strong": "true"}, headers=plex_headers())
+    except httpx.HTTPError:
+        return RedirectResponse("/?signin=plex-failed")
+    if r.status_code >= 300:
+        return RedirectResponse("/?signin=plex-failed")
+    pin = r.json()
+    req.session["p_pin"] = pin["id"]
+    q = urlencode({"clientID": plex_client_id(), "code": pin["code"], "context[device][product]": "Readhaus",
+                   "forwardUrl": callback_uri(req, "plex")})
+    return RedirectResponse(f"https://app.plex.tv/auth#?{q}")
+
+
+@app.get("/auth/plex/callback")
+async def plex_callback(req: Request):
+    pin_id = req.session.pop("p_pin", None)
+    if not pin_id:
+        return RedirectResponse("/?signin=plex-cancelled")
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(f"https://plex.tv/api/v2/pins/{pin_id}", headers=plex_headers())
+            token = (r.json() if r.status_code == 200 else {}).get("authToken")
+            if not token:
+                return RedirectResponse("/?signin=plex-cancelled")
+            me_ = (await c.get("https://plex.tv/api/v2/user", headers=plex_headers(token))).json()
+            resources = []
+            if get("plex.server_url"):
+                rr = await c.get("https://plex.tv/api/v2/resources", headers=plex_headers(token))
+                resources = rr.json() if rr.status_code == 200 else []
+    except (httpx.HTTPError, ValueError):
+        return RedirectResponse("/?signin=plex-failed")
+    username, email = me_.get("username") or me_.get("title") or "", me_.get("email") or ""
+    if not username:
+        return RedirectResponse("/?signin=plex-failed")
+    allowed, is_admin = False, False
+    if get("plex.server_url"):
+        try:
+            mid = await plex_machine_id()
+        except (httpx.HTTPError, ValueError):
+            mid = ""
+        mine = [x for x in resources if x.get("clientIdentifier") == mid and "server" in (x.get("provides") or "")]
+        allowed, is_admin = bool(mine), bool(mine and mine[0].get("owned"))
+    if get("plex.allowed") and allowed_by(get("plex.allowed"), username, email):
+        allowed = True
+    if not allowed:
+        return RedirectResponse("/?signin=plex-not-allowed")
+    row = upsert_user(username, "plex", me_.get("friendlyName") or username, email=email, admin=is_admin)
+    login_session(req, row)
+    return RedirectResponse("/")
+
+
+# ---------------------------------------------------------------- me
+@app.get("/api/me")
+async def me(req: Request):
+    u = current(req)
+    return {"name": u["display_name"], "username": u["username"], "source": u["source"],
+            "admin": bool(u["is_admin"]), "kindle": u["kindle"], "kindleReady": bool(get("smtp.host")),
+            "kindleSender": get("smtp.sender") or get("smtp.user")}
+
+
+@app.put("/api/me")
+async def save_me(req: Request):
+    u = current(req)
+    kindle = (await req.json()).get("kindle", "").strip()
+    with db() as c:
+        c.execute("update users set kindle=? where id=?", (kindle, u["id"]))
+    return {"kindle": kindle}
+
+
+@app.put("/api/me/password")
+async def change_password(req: Request):
+    u = current(req)
+    b = await req.json()
+    if u["source"] != "local":
+        raise HTTPException(400, "Your password is managed by your sign-in provider")
+    if not check_pw(b.get("current", ""), u["password_hash"]):
+        raise HTTPException(400, "Current password is wrong")
+    if len(b.get("new", "")) < 8:
+        raise HTTPException(400, "Use at least 8 characters")
+    with db() as c:
+        c.execute("update users set password_hash=? where id=?", (hash_pw(b["new"]), u["id"]))
+    return {"message": "Password changed"}
+
+
+# ---------------------------------------------------------------- Bindery
+def bindery_ready() -> bool:
+    return bool(get("bindery.url") and get("bindery.api_key"))
+
+
+async def bx(method: str, path: str, **kw):
+    if not bindery_ready():
+        raise HTTPException(503, "Readhaus isn't connected to Bindery yet. An admin can set it up in Settings.")
+    async with httpx.AsyncClient(base_url=f"{get('bindery.url').rstrip('/')}/api/v1", timeout=120,
+                                 headers={"X-Api-Key": get("bindery.api_key")}) as c:
+        try:
+            r = await c.request(method, path, **kw)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Can't reach Bindery")
+        if r.status_code >= 400:
+            raise HTTPException(r.status_code, r.text[:300])
+        return r.json() if r.content else None
+
+
+async def bindery_options() -> dict:
+    roots = await bx("GET", "/rootfolder") or []
+    qps = await bx("GET", "/qualityprofile") or []
+    mps = await bx("GET", "/metadataprofile") or []
+    return {"rootFolders": [{"id": r["id"], "name": r.get("path")} for r in roots],
+            "qualityProfiles": [{"id": q["id"], "name": q.get("name")} for q in qps],
+            "metadataProfiles": [{"id": m["id"], "name": m.get("name")} for m in mps]}
+
+
+_ids: dict = {}
+
+
+async def ids() -> dict:
+    """Bindery root folder / profiles: use the admin's choice, else detect once."""
+    chosen = {k: get(f"bindery.{k}") for k in ("root_folder_id", "quality_profile_id", "metadata_profile_id")}
+    if all(chosen.values()):
+        return {k: int(v) for k, v in chosen.items()}
+    if not _ids:
+        o = await bindery_options()
+        ebook = [q for q in o["qualityProfiles"] if "book" in (q["name"] or "").lower() and "audio" not in (q["name"] or "").lower()]
+        if not o["rootFolders"]:
+            raise HTTPException(503, "Bindery has no root folder yet. Add one in Bindery first.")
+        _ids.update(root_folder_id=o["rootFolders"][0]["id"],
+                    quality_profile_id=(ebook or o["qualityProfiles"] or [{"id": 1}])[0]["id"],
+                    metadata_profile_id=(o["metadataProfiles"] or [{"id": 1}])[0]["id"])
+    return {k: int(chosen[k]) if chosen[k] else _ids[k] for k in chosen}
+
+
+def img(url: str) -> str:
+    if not url:
+        return ""
+    return url if url.startswith("http") else "/img?" + str(httpx.QueryParams({"u": url}))
+
+
+def slim_book(b: dict, queue: dict) -> dict:
+    q = queue.get(b["id"])
+    path = b.get("ebookFilePath") or b.get("filePath") or ""
+    if path and b.get("status") == "imported":
+        state = "ready"
+    elif q:
+        state = "downloading"
+    elif b.get("monitored"):
+        state = "looking"
+    else:
+        state = "get"
+    a = b.get("author") or {}
+    return {"id": b["id"], "foreignId": b.get("foreignBookId", ""), "genres": b.get("genres") or [],
+            "title": b["title"], "sortTitle": b.get("sortTitle") or b["title"],
+            "year": (b.get("releaseDate") or "")[:4], "image": img(b.get("imageUrl", "")),
+            "author": a.get("authorName", ""), "authorSort": a.get("sortName") or a.get("authorName", ""),
+            "authorId": b.get("authorId"), "state": state,
+            "progress": round(q.get("percentage") or 0) if q else 0,
+            "rating": round(b["averageRating"], 1) if b.get("averageRating") else None,
+            "ratings": b.get("ratingsCount") or 0, "added": b.get("createdAt") or "",
+            "format": Path(path).suffix.lstrip(".").upper() if path else ""}
+
+
+async def queue_map() -> dict:
+    q = await bx("GET", "/queue")
+    return {i["bookId"]: i for i in (q or {}).get("items", [])
+            if i.get("bookId") and i.get("status") not in ("imported", "failed")}
+
+
+# ---------------------------------------------------------------- Hardcover
+_cache: dict = {}
+BOOK_FIELDS = "id title slug release_year users_read_count image { url } contributions(limit: 1) { author { name slug } }"
+
+
+async def hc(query: str) -> dict:
+    token = get("hardcover.token").removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(503, "Book discovery needs a Hardcover token. An admin can add one in Settings.")
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post("https://api.hardcover.app/v1/graphql", json={"query": query},
+                         headers={"authorization": f"Bearer {token}"})
+    if r.status_code in (401, 403):
+        raise HTTPException(503, "The Hardcover token was rejected. It may have expired - an admin can update it in Settings.")
+    return r.json().get("data") or {}
+
+
+_hc_down: dict = {}
+
+
+def hc_ok() -> bool:
+    """Hardcover is configured and hasn't rejected the token in the last 10 minutes."""
+    return bool(get("hardcover.token")) and _hc_down.get("t", 0) < time.time() - 600
+
+
+def use_fallback() -> bool:
+    return not hc_ok() and flag("metadata.fallback")
+
+
+async def hc_safe(query: str) -> dict | None:
+    """Like hc(), but returns None (and remembers the outage) instead of failing, so callers can fall back."""
+    if not hc_ok():
+        return None
+    try:
+        return await hc(query)
+    except HTTPException:
+        _hc_down["t"] = time.time()
+        return None
+    except httpx.HTTPError:
+        return None
+
+
+# ---- Open Library (no key) ------------------------------------------------
+OL = "https://openlibrary.org"
+OL_HEADERS = {"User-Agent": f"Readhaus/{VERSION} (+https://github.com/readhaus/readhaus)"}
+_meta: dict = {}   # foreignId -> {title, author, ...} for books that came from Open Library or NYT
+
+
+async def ol(path: str, **params) -> dict:
+    async with httpx.AsyncClient(timeout=20, headers=OL_HEADERS, follow_redirects=True) as c:
+        r = await c.get(f"{OL}{path}", params=params)
+    r.raise_for_status()
+    return r.json()
+
+
+def ol_book(d: dict) -> dict:
+    key = (d.get("key") or "").split("/")[-1]
+    authors = d.get("author_name") or []
+    akeys = d.get("author_key") or []
+    b = {"foreignId": f"ol:{key}", "title": d.get("title", ""), "year": str(d.get("first_publish_year") or ""),
+         "image": f"https://covers.openlibrary.org/b/id/{d['cover_i']}-L.jpg" if d.get("cover_i") else "",
+         "author": authors[0] if authors else "",
+         "authorForeignId": f"ol-author:{akeys[0]}" if akeys else "", "state": "get"}
+    _meta[b["foreignId"]] = b
+    return b
+
+
+async def ol_discover() -> dict:
+    sections = []
+    periods = (("weekly", "Trending this week"), ("monthly", "Trending this month"), ("yearly", "Popular this year"))
+    results = await asyncio.gather(*(ol(f"/trending/{p}.json", limit=24) for p, _ in periods), return_exceptions=True)
+    for (period, title), d in zip(periods, results):
+        if isinstance(d, Exception):
+            continue
+        books = [ol_book(w) for w in d.get("works") or [] if w.get("key")]
+        sections.append({"title": title, "books": books, "source": "openlibrary"})
+    seen, authors = set(), []
+    for sec in sections:
+        for b in sec["books"]:
+            if b["authorForeignId"] and b["author"] not in seen:
+                seen.add(b["author"])
+                olid = b["authorForeignId"].split(":")[1]
+                authors.append({"foreignId": b["authorForeignId"], "name": b["author"], "books": None,
+                                "image": f"https://covers.openlibrary.org/a/olid/{olid}-M.jpg"})
+    return {"sections": sections, "authors": authors[:24]}
+
+
+async def ol_search(q: str) -> dict:
+    d = await ol("/search.json", q=q, limit=24, fields="key,title,author_name,author_key,first_publish_year,cover_i")
+    a = await ol("/search/authors.json", q=q, limit=8)
+    words = [w for w in q.lower().split() if len(w) > 2]
+    authors = [{"foreignId": f"ol-author:{x['key']}", "name": x["name"], "books": x.get("work_count"),
+                "image": f"https://covers.openlibrary.org/a/olid/{x['key']}-M.jpg"}
+               for x in a.get("docs") or [] if x.get("name") and any(w in x["name"].lower() for w in words)]
+    return {"authors": authors[:6], "books": [ol_book(x) for x in d.get("docs") or [] if x.get("key")]}
+
+
+async def ol_detail(work_id: str) -> dict:
+    w = await ol(f"/works/{work_id}.json")
+    desc = w.get("description") or ""
+    if isinstance(desc, dict):
+        desc = desc.get("value", "")
+    cached = _meta.get(f"ol:{work_id}", {})
+    author = cached.get("author", "")
+    if not author and w.get("authors"):
+        try:
+            akey = w["authors"][0]["author"]["key"]
+            author = (await ol(f"{akey}.json")).get("name", "")
+        except (httpx.HTTPError, KeyError, ValueError, IndexError):
+            pass
+    covers = w.get("covers") or []
+    return {"title": w.get("title") or cached.get("title", ""), "author": author,
+            "description": desc, "genres": (w.get("subjects") or [])[:4],
+            "image": cached.get("image") or (f"https://covers.openlibrary.org/b/id/{covers[0]}-L.jpg" if covers else ""),
+            "year": cached.get("year", ""), "authorForeignId": cached.get("authorForeignId", "")}
+
+
+# ---- New York Times Best Sellers (free key) -------------------------------
+NYT_LISTS = (("combined-print-and-e-book-fiction", "NYT Best Sellers: Fiction"),
+             ("combined-print-and-e-book-nonfiction", "NYT Best Sellers: Nonfiction"))
+_nyt: dict = {}
+
+
+def nyt_title(t: str) -> str:
+    small = {"a", "an", "and", "of", "the", "in", "on", "to", "for", "at", "by", "or"}
+    words = (t or "").lower().split()
+    return " ".join(w if (i and w in small) else w[:1].upper() + w[1:] for i, w in enumerate(words))
+
+
+async def nyt_sections() -> list:
+    key = get("nyt.api_key")
+    if not key:
+        return []
+    if _nyt.get("t", 0) > time.time() - 12 * 3600:
+        return _nyt["data"]
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get("https://api.nytimes.com/svc/books/v3/lists/overview.json", params={"api-key": key})
+    if r.status_code != 200:
+        return []
+    res = r.json().get("results") or {}
+    lists = {l.get("list_name_encoded"): l for l in res.get("lists") or []}
+    out = []
+    for enc, title in NYT_LISTS:
+        l = lists.get(enc)
+        if not l:
+            continue
+        books = []
+        for b in l.get("books") or []:
+            isbn = b.get("primary_isbn13") or b.get("primary_isbn10") or ""
+            item = {"foreignId": f"nyt:{isbn}", "title": nyt_title(b.get("title", "")), "author": b.get("author", ""),
+                    "image": b.get("book_image", ""), "year": "", "rank": b.get("rank"),
+                    "weeks": b.get("weeks_on_list") or 0, "description": b.get("description", ""),
+                    "publisher": b.get("publisher", ""), "authorForeignId": "", "state": "get"}
+            _meta[item["foreignId"]] = item
+            books.append(item)
+        out.append({"title": title, "books": books, "source": "nyt",
+                    "note": f"From The New York Times · week of {res.get('bestsellers_date') or res.get('published_date', '')}"})
+    _nyt.update(t=time.time(), data=out)
+    return out
+
+
+async def bindery_match(title: str, author: str) -> dict | None:
+    """Find a book in Bindery's own catalogue by title + author (used for Open Library / NYT picks)."""
+    items = await bx("GET", "/search/book", params={"term": f"{title} {author}".strip()}) or []
+    t, a = title.lower().split(":")[0].strip(), (author or "").lower().split(" ")[-1]
+    for b in items:
+        bt = (b.get("title") or "").lower()
+        ba = ((b.get("author") or {}).get("authorName") or "").lower()
+        if (t in bt or bt in t) and (not a or a in ba):
+            return b
+    return None
+
+
+def hc_book(b: dict) -> dict:
+    a = ((b.get("contributions") or [{}])[0].get("author") or {})
+    return {"foreignId": f"hc:{b['slug']}", "title": b["title"], "year": str(b.get("release_year") or ""),
+            "image": (b.get("image") or {}).get("url", ""), "author": a.get("name", ""),
+            "authorForeignId": f"hc:{a['slug']}" if a.get("slug") else ""}
+
+
+@app.get("/api/discover")
+async def discover(req: Request):
+    current(req)
+    if _cache.get("t", 0) > time.time() - 6 * 3600:
+        return _cache["data"]
+    nyt = await nyt_sections()
+    if not hc_ok() or (await hc_safe("query { me { username } }")) is None:
+        if not flag("metadata.fallback"):
+            raise HTTPException(503, "Book discovery needs a Hardcover token. An admin can add one in Settings.")
+        data = await ol_discover()
+        if not nyt and data["sections"] and data["sections"][0]["title"] == "Trending this week":
+            sec = data["sections"][0]
+            data["sections"].insert(0, {"title": "Top 10 this week", "note": "Most-read on Open Library this week",
+                                        "source": "openlibrary", "top10": True,
+                                        "books": [dict(b, rank=i + 1) for i, b in enumerate(sec["books"][:10])]})
+            sec["books"] = sec["books"][10:] or sec["books"]
+        data["sections"] = nyt[:1] + data["sections"][:1] + nyt[1:] + data["sections"][1:]
+        if data["sections"]:
+            _cache.update(t=time.time() - 5 * 3600, data=data)   # retry Hardcover within the hour
+        return data
+    today = dt.date.today()
+    ids_ = (await hc(f'query {{ books_trending(from: "{today - dt.timedelta(days=30)}", to: "{today}", '
+                     f'limit: 30, offset: 0) {{ ids }} }}')).get("books_trending", {}).get("ids", [])
+    trending = (await hc(f"query {{ books(where: {{id: {{_in: {ids_}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
+    trending.sort(key=lambda b: ids_.index(b["id"]) if b["id"] in ids_ else 999)
+    popular = []
+    if not nyt:   # "Top 10": a ranked best-seller-style shelf from Hardcover's last 7 days
+        wk = (await hc(f'query {{ books_trending(from: "{today - dt.timedelta(days=7)}", to: "{today}", '
+                       f'limit: 25, offset: 0) {{ ids }} }}')).get("books_trending", {}).get("ids", [])
+        if wk:
+            pb = (await hc(f"query {{ books(where: {{id: {{_in: {wk}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
+            pb.sort(key=lambda b: wk.index(b["id"]) if b["id"] in wk else 999)
+            popular = [dict(hc_book(b), rank=i + 1) for i, b in enumerate([b for b in pb if b.get("slug")][:10])]
+            seen = {b["foreignId"] for b in popular}
+            trending = [b for b in trending if f"hc:{b.get('slug')}" not in seen] or trending
+    new = (await hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24, "
+                    f"where: {{release_year: {{_gte: {today.year - 1}}}}}) {{ {BOOK_FIELDS} }} }}")).get("books", [])
+    classics = (await hc(f"query {{ books(order_by: {{users_read_count: desc}}, limit: 24) "
+                         f"{{ {BOOK_FIELDS} }} }}")).get("books", [])
+    authors = (await hc("query { authors(order_by: {users_count: desc}, limit: 24) "
+                        "{ name slug books_count image { url } } }")).get("authors", [])
+    hcs_ = [
+        {"title": "Trending this month", "books": [hc_book(b) for b in trending if b.get("slug")][:24], "source": "hardcover"},
+        {"title": "Popular new releases", "books": [hc_book(b) for b in new if b.get("slug")], "source": "hardcover"},
+        {"title": "All-time favorites", "books": [hc_book(b) for b in classics if b.get("slug")], "source": "hardcover"},
+    ]
+    if popular:
+        nyt = [{"title": "Top 10 this week", "books": popular, "source": "hardcover", "top10": True,
+                "note": "Most-read on Hardcover this week"}]
+    data = {"sections": nyt[:1] + hcs_[:1] + hcs_[1:2] + nyt[1:] + hcs_[2:], "authors": [{"foreignId": f"hc:{a['slug']}", "name": a["name"], "books": a.get("books_count"),
+                    "image": (a.get("image") or {}).get("url", "")} for a in authors if a.get("slug")]}
+    if any(sec["books"] for sec in data["sections"]):
+        _cache.update(t=time.time(), data=data)
+    return data
+
+
+# ---------------------------------------------------------------- search & authors
+@app.get("/api/search")
+async def search(req: Request, q: str):
+    current(req)
+    if use_fallback():
+        return await ol_search_lib(q)
+    try:
+        return await hc_search(q)
+    except HTTPException as e:
+        if e.status_code != 503 or not flag("metadata.fallback"):
+            raise
+        _hc_down["t"] = time.time()
+        return await ol_search_lib(q)
+
+
+async def ol_search_lib(q: str) -> dict:
+    try:
+        res = await ol_search(q)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Couldn't reach Open Library")
+    try:
+        books = await bx("GET", "/book", params={"limit": 2000})
+        lib = {((b.get("title") or "").lower(), ((b.get("author") or {}).get("authorName") or "").lower()): b
+               for b in (books or {}).get("items", [])}
+        for b in res["books"]:
+            lb = lib.get((b["title"].lower(), b["author"].lower()))
+            if lb:
+                b.update(id=lb["id"], libraryId=lb["id"], state=slim_book(lb, {})["state"])
+    except HTTPException:
+        pass
+    return res
+
+
+async def hc_search(q: str) -> dict:
+    qq = q.replace('"', " ").replace("\\", " ")
+
+    async def hcs(kind: str, n: int):
+        d = await hc(f'query {{ search(query: "{qq}", query_type: "{kind}", per_page: {n}, page: 1) {{ results }} }}')
+        return [h["document"] for h in (((d.get("search") or {}).get("results") or {}).get("hits") or [])]
+    lib = {}
+    try:
+        books = await bx("GET", "/book", params={"limit": 2000})
+        lib = {b["foreignBookId"]: b for b in (books or {}).get("items", [])}
+    except HTTPException:
+        pass
+    words = [w for w in q.lower().split() if len(w) > 2]
+    out_a = [{"foreignId": f"hc:{a['slug']}", "name": a["name"], "image": (a.get("image") or {}).get("url", ""),
+              "books": a.get("books_count")} for a in await hcs("Author", 8)
+             if a.get("slug") and any(w in a["name"].lower() for w in words)]
+    out_b = []
+    for b in await hcs("Book", 24):
+        if not b.get("slug"):
+            continue
+        fid = f"hc:{b['slug']}"
+        lb = lib.get(fid) or {}
+        out_b.append({"foreignId": fid, "title": b.get("title"), "libraryId": lb.get("id"), "id": lb.get("id"),
+                      "state": slim_book(lb, {})["state"] if lb else "get",
+                      "author": ", ".join((b.get("author_names") or [])[:1]),
+                      "image": (b.get("image") or {}).get("url", ""), "year": str(b.get("release_year") or "")})
+    return {"authors": out_a[:6], "books": out_b}
+
+
+async def library_authors() -> list:
+    a = await bx("GET", "/author")
+    return a if isinstance(a, list) else (a or {}).get("items", [])
+
+
+@app.get("/api/authors")
+async def authors(req: Request):
+    current(req)
+    return sorted([{"id": x["id"], "name": x["authorName"], "image": img(x.get("imageUrl", "")),
+                    "following": x.get("monitorNewItems") == "all"} for x in await library_authors()],
+                  key=lambda x: x["name"])
+
+
+@app.post("/api/authors")
+async def add_author(req: Request):
+    current(req)
+    b = await req.json()
+    for x in await library_authors():
+        if x["foreignAuthorId"] == b["foreignId"] or x["authorName"].lower() == b["name"].lower():
+            return {"id": x["id"]}
+    fid = b["foreignId"]
+    if not fid.startswith("hc:"):   # Open Library / NYT author: find the same author in Bindery's catalogue
+        found = await bx("GET", "/search/author", params={"term": b["name"]}) or []
+        found = found if isinstance(found, list) else found.get("results", [])
+        match = next((x for x in found if (x.get("authorName") or x.get("name") or "").lower() == b["name"].lower()), None)
+        if not match:
+            raise HTTPException(404, f"Couldn't find {b['name']} in Bindery's catalogue")
+        fid = match.get("foreignAuthorId") or match.get("foreignId")
+        for x in await library_authors():
+            if x["foreignAuthorId"] == fid:
+                return {"id": x["id"]}
+    i = await ids()
+    r = await bx("POST", "/author", json={"foreignAuthorId": fid, "authorName": b["name"],
+                                          "monitored": True, "searchOnAdd": False, "monitorNewItems": "none",
+                                          "rootFolderId": i["root_folder_id"], "qualityProfileId": i["quality_profile_id"],
+                                          "metadataProfileId": i["metadata_profile_id"]})
+    return {"id": r["id"]}
+
+
+@app.get("/api/authors/{aid}")
+async def author(req: Request, aid: int):
+    current(req)
+    a = await bx("GET", f"/author/{aid}")
+    books = await bx("GET", "/book", params={"authorId": aid, "limit": 500})
+    qm = await queue_map()
+    items = [slim_book(b, qm) for b in (books or {}).get("items", []) if not b.get("excluded")]
+    items.sort(key=lambda b: (b["year"] or "0000"), reverse=True)
+    return {"id": a["id"], "name": a["authorName"], "image": img(a.get("imageUrl", "")),
+            "bio": (a.get("description") or "")[:700], "following": a.get("monitorNewItems") == "all",
+            "loading": not items and not (a.get("lastSync") or {}).get("completedAt"), "books": items}
+
+
+@app.put("/api/authors/{aid}/follow")
+async def follow(req: Request, aid: int):
+    current(req)
+    on = (await req.json()).get("following", True)
+    a = await bx("GET", f"/author/{aid}")
+    a.pop("lastSync", None)
+    a.update(monitored=True, monitorNewItems="all" if on else "none")
+    await bx("PUT", f"/author/{aid}", json=a)
+    return {"following": on}
+
+
+async def enrich(items: list[dict]):
+    """Add genres (and a rating when Bindery has none) from Hardcover, cached in the database."""
+    import json
+    with db() as c:
+        c.execute("create table if not exists book_extra(foreign_id text primary key, genres text, rating real, "
+                  "ratings integer, fetched_at real)")
+        rows = {r["foreign_id"]: r for r in c.execute("select * from book_extra")}
+    stale = time.time() - 30 * 86400
+    need = [i["foreignId"][3:] for i in items if i["foreignId"].startswith("hc:")
+            and (i["foreignId"] not in rows or rows[i["foreignId"]]["fetched_at"] < stale)]
+    if need and get("hardcover.token"):
+        for chunk in [need[n:n + 100] for n in range(0, len(need), 100)]:
+            slugs = ", ".join('"' + s.replace('"', "") + '"' for s in chunk)
+            try:
+                d = await hc(f"query {{ books(where: {{slug: {{_in: [{slugs}]}}}}) {{ slug rating ratings_count cached_tags }} }}")
+            except HTTPException:
+                break
+            with db() as c:
+                for hb in d.get("books") or []:
+                    tags = (hb.get("cached_tags") or {}).get("Genre") or []
+                    genres = [g["tag"] for g in tags[:5] if isinstance(g, dict) and g.get("tag")]
+                    c.execute("insert or replace into book_extra values (?,?,?,?,?)",
+                              (f"hc:{hb['slug']}", json.dumps(genres), hb.get("rating"), hb.get("ratings_count") or 0,
+                               time.time()))
+                for s in chunk:  # remember misses too, so we don't ask again every time
+                    c.execute("insert or ignore into book_extra values (?,?,?,?,?)", (f"hc:{s}", "[]", None, 0, time.time()))
+        with db() as c:
+            rows = {r["foreign_id"]: r for r in c.execute("select * from book_extra")}
+    for i in items:
+        r = rows.get(i["foreignId"])
+        if r:
+            i["genres"] = i["genres"] or json.loads(r["genres"] or "[]")
+            if not i["rating"] and r["rating"]:
+                i["rating"], i["ratings"] = round(r["rating"], 1), r["ratings"] or 0
+
+
+@app.get("/api/library")
+async def library(req: Request):
+    current(req)
+    qm = await queue_map()
+    b = await bx("GET", "/book", params={"limit": 2000})
+    items = [slim_book(x, qm) for x in (b or {}).get("items", [])]
+    mine = [x for x in items if x["state"] != "get"]
+    await enrich(mine)
+    mine.sort(key=lambda x: ({"downloading": 0, "looking": 1, "ready": 2}[x["state"]], -x["id"]))
+    return mine
+
+
+@app.get("/api/book")
+async def book_detail(req: Request, foreignId: str = "", id: int = 0):
+    current(req)
+    if foreignId.startswith(("ol:", "nyt:")) and not id:
+        m = dict(_meta.get(foreignId, {}))
+        if foreignId.startswith("ol:"):
+            try:
+                m |= {k: v for k, v in (await ol_detail(foreignId[3:])).items() if v}
+            except (httpx.HTTPError, ValueError):
+                pass
+        if not m:
+            raise HTTPException(404, "Book not found - try opening it from Discover or search again")
+        out = {"foreignId": foreignId, "id": None, "title": m.get("title", ""), "author": m.get("author", ""),
+               "authorId": None, "authorForeignId": m.get("authorForeignId", ""), "year": m.get("year", ""),
+               "image": m.get("image", ""), "description": m.get("description", ""), "pages": None, "rating": None,
+               "ratings": None, "series": "", "genres": m.get("genres") or [], "state": "get", "progress": 0,
+               "rank": m.get("rank"), "weeks": m.get("weeks"), "publisher": m.get("publisher", "")}
+        try:  # already in the library?
+            match = await bindery_match(out["title"], out["author"])
+            if match and match.get("libraryBookId"):
+                lb = await bx("GET", f"/book/{match['libraryBookId']}")
+                s_ = slim_book(lb, await queue_map())
+                out.update(id=lb["id"], authorId=lb.get("authorId"), state=s_["state"], progress=s_["progress"])
+        except HTTPException:
+            pass
+        return out
+    lb = None
+    if id:
+        lb = await bx("GET", f"/book/{id}")
+        foreignId = lb.get("foreignBookId", "")
+    elif foreignId:
+        books = await bx("GET", "/book", params={"limit": 2000})
+        lb = next((b for b in (books or {}).get("items", []) if b.get("foreignBookId") == foreignId), None)
+    out = {"foreignId": foreignId, "id": (lb or {}).get("id"), "title": (lb or {}).get("title", ""),
+           "author": ((lb or {}).get("author") or {}).get("authorName", ""), "authorId": (lb or {}).get("authorId"),
+           "authorForeignId": "", "year": ((lb or {}).get("releaseDate") or "")[:4],
+           "image": img((lb or {}).get("imageUrl", "")), "description": (lb or {}).get("description", ""),
+           "pages": None, "rating": None, "ratings": None, "series": "", "genres": (lb or {}).get("genres") or [],
+           "state": "get", "progress": 0}
+    if lb:
+        s = slim_book(lb, await queue_map())
+        out.update(state=s["state"], progress=s["progress"])
+    if foreignId.startswith("hc:") and hc_ok():
+        slug = foreignId[3:].replace('"', "")
+        d = await hc_safe(f'query {{ books(where: {{slug: {{_eq: "{slug}"}}}}, limit: 1) {{ title description pages '
+                     f'release_year rating ratings_count image {{ url }} contributions(limit: 1) {{ author {{ name slug }} }} '
+                     f'book_series(limit: 1) {{ position series {{ name }} }} cached_tags }} }}')
+        hb = ((d or {}).get("books") or [None])[0]
+        if hb:
+            a = ((hb.get("contributions") or [{}])[0].get("author") or {})
+            bs = (hb.get("book_series") or [{}])[0] or {}
+            tags = hb.get("cached_tags") or {}
+            genres = [g.get("tag") for g in (tags.get("Genre") or [])[:4] if isinstance(g, dict) and g.get("tag")]
+            out.update(title=out["title"] or hb.get("title", ""), author=out["author"] or a.get("name", ""),
+                       authorForeignId=f"hc:{a['slug']}" if a.get("slug") else "",
+                       year=out["year"] or str(hb.get("release_year") or ""),
+                       image=out["image"] or (hb.get("image") or {}).get("url", ""),
+                       description=hb.get("description") or out["description"], pages=hb.get("pages"),
+                       rating=round(hb["rating"], 1) if hb.get("rating") else None, ratings=hb.get("ratings_count"),
+                       series=(f"{bs['series']['name']} #{bs['position'] if bs.get('position') is not None else ''}".rstrip(" #")
+                               if bs.get("series") else ""),
+                       genres=genres or out["genres"])
+    return out
+
+
+# ---------------------------------------------------------------- getting books
+async def grab(book_id: int) -> dict:
+    b = await bx("GET", f"/book/{book_id}")
+    if b.get("status") == "imported" and (b.get("ebookFilePath") or b.get("filePath")):
+        return {"state": "ready", "message": "Already in the library - ready to read."}
+    if not b.get("monitored"):
+        b["monitored"] = True
+        await bx("PUT", f"/book/{book_id}", json=b)
+    res = await bx("POST", f"/book/{book_id}/search")
+    results = (res or {}).get("results") or []
+    if not results:
+        return {"state": "looking", "message": "Not available yet - we'll keep looking and grab it automatically."}
+    r = results[0]
+    try:
+        await bx("POST", "/queue/grab", json={"guid": r.get("guid"), "title": r.get("title"),
+                                             "nzbUrl": r.get("nzbUrl") or r.get("downloadUrl"),
+                                             "indexerId": r.get("indexerId"), "bookId": book_id})
+    except HTTPException as e:
+        if e.status_code != 409:
+            raise
+    return {"state": "downloading", "message": "Downloading - usually ready in about a minute."}
+
+
+@app.post("/api/books/{bid}/get")
+async def get_book(req: Request, bid: int):
+    current(req)
+    return {**await grab(bid), "bookId": bid}
+
+
+@app.post("/api/books/get")
+async def get_by_foreign(req: Request):
+    """From search/discover: add the single book (and its author) then grab it."""
+    current(req)
+    b = await req.json()
+    bid = b.get("libraryId")
+    fid = b["foreignId"]
+    if not bid and fid.startswith(("ol:", "nyt:")):
+        m = _meta.get(fid) or {}
+        if fid.startswith("ol:") and not m.get("author"):
+            try:
+                m = {**m, **await ol_detail(fid[3:])}
+            except (httpx.HTTPError, ValueError):
+                pass
+        match = await bindery_match(m.get("title", ""), m.get("author", "")) if m else None
+        if not match:
+            raise HTTPException(404, "Couldn't match that book in Bindery's catalogue. Try searching for it by title.")
+        bid = match.get("libraryBookId")
+        fid = match.get("foreignBookId")
+    if not bid:
+        i = await ids()
+        async with httpx.AsyncClient(base_url=f"{get('bindery.url').rstrip('/')}/api/v1", timeout=120,
+                                     headers={"X-Api-Key": get("bindery.api_key")}) as c:
+            resp = await c.post("/author/book", json={"foreignBookId": fid, "monitored": True,
+                                                      "rootFolderId": i["root_folder_id"],
+                                                      "qualityProfileId": i["quality_profile_id"],
+                                                      "metadataProfileId": i["metadata_profile_id"]})
+        r = resp.json() if resp.content else {}
+        if resp.status_code >= 400 and not r.get("existingBook"):
+            raise HTTPException(resp.status_code, r.get("error", "Couldn't add that book"))
+        bid = (r.get("existingBook") or {}).get("id") or r.get("id") or (r.get("book") or {}).get("id")
+    if not bid:
+        raise HTTPException(502, "Couldn't add that book")
+    return {**await grab(bid), "bookId": bid}
+
+
+LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR", "/books"))
+
+
+def book_file(b: dict) -> Path:
+    p = Path(b.get("ebookFilePath") or b.get("filePath") or "")
+    # Bindery reports paths inside its own container; LIBRARY_DIR must be the same folder mounted here.
+    try:
+        p.resolve().relative_to(LIBRARY_DIR.resolve())
+    except ValueError:
+        raise HTTPException(404, "File not found in the library folder")
+    if not p.name or not p.exists():
+        raise HTTPException(404, "File not found")
+    return p
+
+
+@app.get("/api/books/{bid}/download")
+async def download(req: Request, bid: int):
+    current(req)
+    p = book_file(await bx("GET", f"/book/{bid}"))
+    return FileResponse(p, filename=p.name, media_type=mimetypes.guess_type(p.name)[0] or "application/octet-stream")
+
+
+def send_mail(to: str, subject: str, body: str, attachment: Path | None = None):
+    host = get("smtp.host")
+    if not host:
+        raise HTTPException(503, "Email isn't set up yet. An admin can add SMTP details in Settings.")
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = get("smtp.sender") or get("smtp.user"), to, subject
+    m.set_content(body)
+    if attachment:
+        m.add_attachment(attachment.read_bytes(), maintype="application",
+                         subtype="epub+zip" if attachment.suffix == ".epub" else "octet-stream",
+                         filename=attachment.name)
+    port, sec = int(get("smtp.port") or 587), get("smtp.security")
+    try:
+        if sec == "ssl":
+            s = smtplib.SMTP_SSL(host, port, timeout=60, context=ssl.create_default_context())
+        else:
+            s = smtplib.SMTP(host, port, timeout=60)
+            if sec == "starttls":
+                s.starttls(context=ssl.create_default_context())
+        with s:
+            if get("smtp.user"):
+                s.login(get("smtp.user"), get("smtp.password"))
+            s.send_message(m)
+    except (smtplib.SMTPException, OSError) as e:
+        raise HTTPException(502, f"Couldn't send email: {e}")
+
+
+@app.post("/api/books/{bid}/kindle")
+async def kindle(req: Request, bid: int):
+    u = current(req)
+    if not u["kindle"]:
+        raise HTTPException(400, "Add your Kindle email in Settings first")
+    p = book_file(await bx("GET", f"/book/{bid}"))
+    await asyncio.to_thread(send_mail, u["kindle"], p.stem, "Sent from Readhaus", p)
+    return {"message": f"Sent to {u['kindle']}"}
+
+
+@app.get("/img")
+async def image(req: Request, u: str):
+    current(req)
+    if not u.startswith("/api/v1/images"):
+        raise HTTPException(400)
+    async with httpx.AsyncClient(timeout=30, headers={"X-Api-Key": get("bindery.api_key")}) as c:
+        r = await c.get(f"{get('bindery.url').rstrip('/')}{u}")
+    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
+                    headers={"Cache-Control": "private, max-age=604800"})
+
+
+# ---------------------------------------------------------------- admin: settings
+def next_jan1(today: dt.date | None = None) -> dt.date:
+    today = today or dt.date.today()
+    return dt.date(today.year + 1, 1, 1)
+
+
+@app.get("/api/admin/settings")
+async def admin_settings(req: Request):
+    admin(req)
+    values = {}
+    for k, (_, _, secret) in SETTINGS.items():
+        v = get(k)
+        values[k] = {"set": bool(v)} if secret else v
+    days = (next_jan1() - dt.date.today()).days
+    return {"values": values, "googleRedirectUri": google_redirect_uri(req),
+            "oidcRedirectUri": callback_uri(req, "oidc"), "plexCallbackUri": callback_uri(req, "plex"),
+            "hardcoverTokenUrl": HARDCOVER_TOKEN_URL,
+            "hardcoverExpires": str(next_jan1()), "hardcoverDaysLeft": days, "version": VERSION}
+
+
+@app.put("/api/admin/settings")
+async def save_settings(req: Request):
+    admin(req)
+    b = await req.json()
+    for k, v in b.items():
+        if k not in SETTINGS:
+            raise HTTPException(400, f"Unknown setting {k}")
+        if SETTINGS[k][2] and (v is None or v == ""):
+            continue  # blank secret = keep the saved one
+        put(k, str(v).strip() if not isinstance(v, bool) else ("true" if v else "false"))
+    _ids.clear()
+    _cache.clear()
+    _oidc_conf.clear()
+    _nyt.clear()
+    _hc_down.clear()
+    if not any(flag(f"auth.{m}") for m in ("local", "emby", "jellyfin", "google", "oidc", "plex")):
+        put("auth.local", "true")  # never lock everyone out
+    return {"message": "Settings saved"}
+
+
+@app.get("/api/admin/bindery/options")
+async def admin_bindery_options(req: Request):
+    admin(req)
+    o = await bindery_options()
+    o["detected"] = await ids()
+    return o
+
+
+@app.post("/api/admin/test/{what}")
+async def admin_test(req: Request, what: str):
+    u = admin(req)
+    try:
+        if what == "bindery":
+            o = await bindery_options()
+            return {"ok": True, "message": f"Connected to Bindery: {len(o['rootFolders'])} root folder(s), "
+                                           f"{len(o['qualityProfiles'])} quality profile(s)."}
+        if what == "hardcover":
+            _hc_down.clear()
+            d = await hc("query { me { username } }")
+            me_ = (d.get("me") or [{}])
+            name = (me_[0] if isinstance(me_, list) else me_).get("username", "")
+            return {"ok": bool(name), "message": f"Connected to Hardcover as {name}." if name else "Hardcover didn't accept the token."}
+        if what == "nyt":
+            if not get("nyt.api_key"):
+                return {"ok": False, "message": "Paste your NYT API key first."}
+            _nyt.clear()
+            secs = await nyt_sections()
+            n = sum(len(x["books"]) for x in secs)
+            return {"ok": bool(n), "message": f"Connected to the NYT Books API: {n} best sellers this week."
+                    if n else "The NYT didn't accept that key (or the Books API isn't enabled for it)."}
+        if what in ("emby", "jellyfin"):
+            label = what.capitalize()
+            url = get(f"{what}.url").rstrip("/")
+            if not url:
+                return {"ok": False, "message": f"Enter your {label} address first."}
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.get(f"{url}/emby/System/Info/Public" if what == "emby" else f"{url}/System/Info/Public")
+            info = r.json() if r.status_code == 200 else {}
+            return {"ok": bool(info), "message": f"Found {label} server {info.get('ServerName', '')} "
+                                                 f"(version {info.get('Version', '?')})." if info else f"No {label} server answered at that address."}
+        if what == "oidc":
+            if not (get("oidc.issuer") and get("oidc.client_id")):
+                return {"ok": False, "message": "Enter the issuer URL and client ID first."}
+            _oidc_conf.clear()
+            conf = await oidc_config()
+            return {"ok": True, "message": f"Found your provider at {conf.get('issuer')}. Try it from the sign-in page."}
+        if what == "plex":
+            if not get("plex.server_url"):
+                ok = bool(get("plex.allowed"))
+                return {"ok": ok, "message": "No server set: only the Plex accounts in the allow list can sign in."
+                        if ok else "Enter your Plex server address (or an allow list of Plex usernames)."}
+            mid = await plex_machine_id()
+            return {"ok": bool(mid), "message": "Found your Plex server. People who can see it can sign in."
+                    if mid else "No Plex server answered at that address."}
+        if what == "smtp":
+            to = (await req.json()).get("to") or u["email"] or u["kindle"]
+            if not to:
+                return {"ok": False, "message": "Enter an address to send the test to."}
+            await asyncio.to_thread(send_mail, to, "Readhaus test email", "Email from Readhaus is working.")
+            return {"ok": True, "message": f"Test email sent to {to}."}
+        if what == "google":
+            ok = bool(get("google.client_id") and get("google.client_secret") and get("google.allowed"))
+            return {"ok": ok, "message": "Google sign-in is configured. Try it from the sign-in page."
+                    if ok else "Add the client ID, client secret and at least one allowed email or @domain."}
+    except HTTPException as e:
+        return {"ok": False, "message": str(e.detail)}
+    except httpx.HTTPError:
+        return {"ok": False, "message": "Couldn't reach it from the Readhaus server."}
+    raise HTTPException(404)
+
+
+@app.get("/api/admin/health")
+async def admin_health(req: Request):
+    admin(req)
+    warnings = []
+    if not bindery_ready():
+        warnings.append({"level": "error", "area": "bindery", "message": "Not connected to Bindery."})
+    if not get("hardcover.token"):
+        warnings.append({"level": "error", "area": "hardcover", "message": "No Hardcover token: Discover and search won't work."})
+    else:
+        days = (next_jan1() - dt.date.today()).days
+        if days <= 30:
+            warnings.append({"level": "warn", "area": "hardcover",
+                             "message": f"Hardcover tokens expire every January 1 ({days} days left). Make a new one and paste it here after it expires."})
+    if get("hardcover.token") and not hc_ok():
+        warnings.append({"level": "warn", "area": "hardcover", "message": "Hardcover rejected the token" +
+                         (" - using Open Library for now." if flag("metadata.fallback") else ".")})
+    if not get("hardcover.token") and flag("metadata.fallback"):
+        warnings[:] = [w for w in warnings if w["area"] != "hardcover"]
+        warnings.append({"level": "info", "area": "openlibrary", "message": "No Hardcover token - Discover and search use Open Library (less data on new books)."})
+    if not get("nyt.api_key"):
+        pass   # NYT signups are invite-only now; "Top 10" covers this without a key
+    if not get("smtp.host"):
+        warnings.append({"level": "info", "area": "smtp", "message": "Send to Kindle is off until email (SMTP) is set up."})
+    return {"warnings": warnings}
+
+
+# ---------------------------------------------------------------- admin: users
+@app.get("/api/admin/users")
+async def admin_users(req: Request):
+    admin(req)
+    with db() as c:
+        rows = c.execute("select id, username, display_name, source, email, is_admin, created_at from users order by username").fetchall()
+    return [dict(r) | {"is_admin": bool(r["is_admin"])} for r in rows]
+
+
+@app.post("/api/admin/users")
+async def admin_add_user(req: Request):
+    admin(req)
+    b = await req.json()
+    name, pw = (b.get("username") or "").strip(), b.get("password") or ""
+    if len(name) < 2 or len(pw) < 8:
+        raise HTTPException(400, "Username and a password of at least 8 characters are required")
+    with db() as c:
+        if c.execute("select 1 from users where username=?", (name,)).fetchone():
+            raise HTTPException(409, "That username is taken")
+        c.execute("insert into users(username, display_name, source, password_hash, is_admin) values (?,?,?,?,?)",
+                  (name, b.get("displayName") or name, "local", hash_pw(pw), int(bool(b.get("admin")))))
+    return {"message": f"Added {name}"}
+
+
+@app.put("/api/admin/users/{uid}")
+async def admin_edit_user(req: Request, uid: int):
+    me_ = admin(req)
+    b = await req.json()
+    with db() as c:
+        row = c.execute("select * from users where id=?", (uid,)).fetchone()
+        if not row:
+            raise HTTPException(404)
+        if "admin" in b:
+            if uid == me_["id"] and not b["admin"]:
+                raise HTTPException(400, "You can't remove your own admin rights")
+            c.execute("update users set is_admin=? where id=?", (int(bool(b["admin"])), uid))
+        if b.get("password"):
+            if row["source"] != "local":
+                raise HTTPException(400, "Only local accounts have a Readhaus password")
+            if len(b["password"]) < 8:
+                raise HTTPException(400, "Use at least 8 characters")
+            c.execute("update users set password_hash=? where id=?", (hash_pw(b["password"]), uid))
+    return {"message": "Saved"}
+
+
+@app.delete("/api/admin/users/{uid}")
+async def admin_delete_user(req: Request, uid: int):
+    me_ = admin(req)
+    if uid == me_["id"]:
+        raise HTTPException(400, "You can't remove yourself")
+    with db() as c:
+        c.execute("delete from users where id=?", (uid,))
+    return {"message": "Removed"}
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
