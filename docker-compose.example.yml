@@ -1,0 +1,46 @@
+# Readhaus - example docker-compose
+#
+# Readhaus is the friendly front end. It needs Bindery (which does the searching and downloading
+# with YOUR Prowlarr indexers and YOUR download client). This file shows Readhaus next to an
+# existing Bindery. Copy it to docker-compose.yml, copy .env.example to .env, then:  docker compose up -d
+#
+# Most settings can also be changed later in Readhaus -> account menu -> Admin settings.
+
+services:
+  readhaus:
+    build: ./app                              # builds from this repo (no prebuilt image yet)
+    image: readhaus:local
+    container_name: readhaus
+    env_file: .env
+    environment:
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ./readhaus-data:/data                   # Readhaus users & settings
+      # Bindery's library folder, mounted at the SAME path Bindery uses inside its container (usually /books).
+      # Read-only is fine: Readhaus only serves the files for download / Send to Kindle.
+      - ${BINDERY_LIBRARY_HOST_PATH}:/books:ro
+    ports:
+      - "8090:8090"
+    restart: unless-stopped
+    # Readhaus must be able to reach Bindery. Easiest: put both on the same Docker network.
+    networks: [books]
+
+  # ---- If you don't run Bindery yet, this is a minimal one (see Bindery's docs for full options) ----
+  # bindery:
+  #   image: ghcr.io/vavallee/bindery:latest
+  #   container_name: bindery
+  #   user: "1000:1000"
+  #   environment:
+  #     - BINDERY_TELEMETRY_DISABLED=true
+  #   volumes:
+  #     - ./bindery-config:/config
+  #     - ${BINDERY_LIBRARY_HOST_PATH}:/books
+  #     - ${DOWNLOADS_HOST_PATH}:/downloads      # same path your download client uses
+  #   ports:
+  #     - "8787:8787"
+  #   restart: unless-stopped
+  #   networks: [books]
+
+networks:
+  books:
+    name: books
