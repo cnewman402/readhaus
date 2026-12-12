@@ -84,7 +84,7 @@ Every setting can be set in `.env` **or** in **Admin settings** (values saved in
 | Setting | `.env` | Default | |
 |---|---|---|---|
 | Public address | `PUBLIC_URL` | *(auto)* | Needed for Google sign-in behind a proxy |
-| Secure cookies | `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
+| Secure cookies | `COOKIE_SECURE` | `auto` | Automatic: sign-in cookies are marked secure whenever Readhaus is opened over HTTPS. Set `true` to force it. |
 | Bindery address | `BINDERY_URL` | `http://bindery:8787` | |
 | Bindery API key | `BINDERY_API_KEY` | | Bindery -> Settings -> General -> Security |
 | Bindery folder / profiles | `BINDERY_ROOT_FOLDER_ID`, `BINDERY_QUALITY_PROFILE_ID`, `BINDERY_METADATA_PROFILE_ID` | *(detected)* | Leave blank to detect automatically |
@@ -163,7 +163,7 @@ git pull && docker compose up -d --build
 ```
 
 ## Security notes
-- Put Readhaus behind **HTTPS** before exposing it to the internet, and set `COOKIE_SECURE=true`.
+- Put Readhaus behind **HTTPS** before exposing it to the internet. Sign-in cookies are secured automatically over HTTPS; **Admin settings → Sign-in** shows whether your connection is secure.
 - Passwords for local accounts are stored hashed (PBKDF2). Sign-in is rate-limited.
 - Keep Bindery, Prowlarr and your download client **off the public internet** - only Readhaus needs to be reachable.
 
