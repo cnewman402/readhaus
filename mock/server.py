@@ -346,6 +346,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, [{k: x[k] for k in ("id", "username", "display_name", "source", "email",
                                                           "is_admin", "created_at")}
                                        for x in sorted(STATE["users"], key=lambda x: x["username"].lower())])
+        if p == "/api/live":       # every call moves downloads along, so live updates can be tested
+            out = []
+            for b in ALL:
+                if b.get("id"):
+                    if b["state"] == "downloading":
+                        b["progress"] = min(100, (b.get("progress") or 0) + 35)
+                        if b["progress"] >= 100:
+                            b["state"], b["progress"], b["format"] = "ready", 0, "EPUB"
+                    out.append({"foreignId": b["foreignId"], "id": b["id"], "libraryId": b["id"], "state": b["state"], "progress": b["progress"]})
+            return self.send(200, {"books": out})
         if p == "/api/genres":
             names = [(9032, "Mysteries & Thrillers"), (9003, "Romance"), (9020, "Sci-Fi & Fantasy"), (9031, "Fiction & Literature"),
                      (9008, "Biographies & Memoirs"), (9010, "Children & Teens"), (9015, "History"), (9002, "Nonfiction")]
@@ -365,7 +375,7 @@ class H(BaseHTTPRequestHandler):
             secs = [("Trending this month", ALL[0:24], "hardcover", None)]
             if not STATE["settings"]["nyt.api_key"]:   # "Popular now": ranked shelf shown when there's no NYT key
                 secs.insert(0, ("Top 10 this week", [dict(b, rank=i + 1, weeks=0) for i, b in enumerate(ALL[30:40])],
-                                "hardcover", "Most-read on Hardcover this week"))
+                                "apple", "Top paid on Apple Books right now"))
             if STATE["settings"]["nyt.api_key"]:
                 secs.append(("NYT Best Sellers: Fiction", NYT[0], "nyt", "From The New York Times · week of Dec 14"))
             secs.append(("Popular new releases", ALL[24:48], "hardcover", None))

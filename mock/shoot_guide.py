@@ -73,11 +73,12 @@ with sync_playwright() as p:
     admin(pg, "about"); shot(pg, "17-admin-about")
 
     # --- reader screens
-    pg.goto(base + "#/discover"); pg.wait_for_selector(".t10"); shot(pg, "20-discover")
+    pg.goto(base + "#/discover"); pg.wait_for_selector(".top10 .rank"); shot(pg, "20-discover")
     pg.evaluate("window.scrollTo(0, document.querySelector('.top10').closest('.section').getBoundingClientRect().top + scrollY - 80)")
     shot(pg, "21-discover-top-10", top=False)
+    pg.goto(base + "#/genres"); pg.wait_for_selector(".genre-chips"); pg.wait_for_timeout(500); shot(pg, "35-genres")
     pg.goto(base + "#/search?q=salt"); pg.wait_for_timeout(900); shot(pg, "22-search")
-    pg.goto(base + "#/discover"); pg.wait_for_selector(".t10")
+    pg.goto(base + "#/discover"); pg.wait_for_selector(".top10 .rank")
     pg.click("#main [data-action=open] >> nth=0"); pg.wait_for_selector("#dlg-book[open]"); pg.wait_for_timeout(500)
     pg.screenshot(path=f"{OUT}/23-book-details.png"); print("shot 23-book-details")
     pg.keyboard.press("Escape")
@@ -94,17 +95,17 @@ with sync_playwright() as p:
     # --- phone
     m = make(br, mobile=True)
     signin(m)
-    m.wait_for_selector(".t10"); shot(m, "30-phone-discover")
+    m.wait_for_selector(".top10 .rank"); shot(m, "30-phone-discover")
     m.goto(base + "#/books"); m.wait_for_selector(".lib-tools"); m.wait_for_timeout(300); shot(m, "31-phone-my-books")
 
     # --- appearance menu + dark mode
-    pg.goto(base + "#/discover"); pg.reload(); pg.wait_for_selector(".t10")
+    pg.goto(base + "#/discover"); pg.reload(); pg.wait_for_selector(".top10 .rank")
     pg.click("#account-btn"); pg.wait_for_timeout(250)
     pg.screenshot(path=f"{OUT}/34-appearance-menu.png", clip={"x": 1060, "y": 0, "width": 380, "height": 380}); print("shot 34-appearance-menu")
     pg.keyboard.press("Escape")
     dctx = br.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
     d = dctx.new_page(); d.on("pageerror", lambda e: errors.append(str(e)))
-    signin(d); d.wait_for_selector(".t10"); shot(d, "32-dark-discover")
+    signin(d); d.wait_for_selector(".top10 .rank"); shot(d, "32-dark-discover")
     d.goto(base + "#/books"); d.wait_for_selector(".lib-tools"); d.wait_for_timeout(300); shot(d, "33-dark-my-books")
 
     # --- Open Library fallback banner
