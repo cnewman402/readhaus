@@ -1699,7 +1699,7 @@ const ADM_SECTIONS = [["signin", "Sign-in", "key"], ["bookinfo", "Book info", "b
 const AREA = { bindery: ["downloads", "Bindery"], hardcover: ["bookinfo", "Hardcover"], smtp: ["email", "Email"],
   emby: ["signin", "Emby"], google: ["signin", "Google"], jellyfin: ["signin", "Jellyfin"], oidc: ["signin", "Single sign-on"],
   plex: ["signin", "Plex"], openlibrary: ["bookinfo", "Open Library"], metadata: ["bookinfo", "Book info"],
-  nyt: ["bookinfo", "NYT Best Sellers"] };
+  nyt: ["bookinfo", "NYT Best Sellers"], ebookguard: ["downloads", "E-books only"] };
 const LEVEL_RANK = { error: 0, warn: 1, info: 2 };
 const healthIssues = () => (S.health || []).filter((w) => w.level === "error" || w.level === "warn");
 function setHealth(h) {
@@ -1856,6 +1856,14 @@ const ADM_RENDER = {
         ${testRow("bindery", "Test Bindery")}</div>
       <div class="fgroup"><h3>Where new books go</h3><p>Leave these on Automatic unless you have more than one library or profile in Bindery.</p>
         <div class="fgrid" id="bindery-ids">${binderySelects()}</div></div>
+      <div class="fgroup"><div class="pcard" role="group" aria-labelledby="${fid("library.ebook_only")}-l">${fToggle("library.ebook_only", "E-books only",
+          `Keeps audiobooks out. Every 30 minutes ${B} checks Bindery and undoes anything that would download audio: audiobook indexer categories (for example after a Prowlarr sync), audio-friendly defaults, and books set to audiobook.`)}
+        ${subFields("library.ebook_only", `<div class="fgrid" style="margin-top:var(--s4)">
+          ${fText("sab.url", "SABnzbd address (optional)", { type: "url", inputmode: "url", placeholder: "http://sabnzbd:8080",
+            help: `With SABnzbd connected, ${B} also makes it abort any download that contains audio files, before it downloads.` })}
+          ${fSecret("sab.api_key", "SABnzbd API key", { help: "SABnzbd → Config → General → API Key" })}</div>
+          ${testRow("sab", "Test SABnzbd")}
+          <div id="guard-status" class="help-text" style="margin-top:var(--s3)">Checking…</div>${testRow("ebookguard", "Check now")}`)}</div></div>
       ${saveBar()}</form>`;
   },
   email() {
@@ -1952,11 +1960,25 @@ function renderAdminNav() {
   nav.innerHTML = ADM_SECTIONS.map(([id, label, ic]) => `<a href="#/admin/${id}"${id === S.adm.section ? ' aria-current="page"' : ""}>${icon(ic)}${label}${worst[id]
     ? `<span class="nav-dot ${worst[id]}"><span class="sr-only">${worst[id] === "error" ? "(needs setup)" : "(needs attention)"}</span></span>` : ""}</a>`).join("");
 }
+async function loadGuardStatus() {
+  const el = $("#guard-status");
+  if (!el) return;
+  try {
+    const g = await api("GET", "/api/admin/ebook-guard");
+    if (!g.at) { el.textContent = "First check runs a minute after Readhaus starts, then every 30 minutes. Press Check now to run it now."; return; }
+    const when = new Date(g.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    el.innerHTML = `<strong>Last check:</strong> ${esc(when)}<br>` + (g.checks || []).map((c) => `✓ ${esc(c)}`).join("<br>")
+      + (g.fixed && g.fixed.length ? `<br><strong>Fixed:</strong> ${esc(g.fixed.join("; "))}` : "")
+      + (g.audioFiles ? `<br><strong>${esc(g.audioFiles)} audio file(s) in the library</strong> — e.g. ${esc((g.audioSample || [])[0] || "")}` : "<br>✓ No audio files in the library")
+      + (g.error ? `<br>Last error: ${esc(g.error)}` : "");
+  } catch { el.textContent = ""; }
+}
 function renderAdminPanel() {
   const panel = $("#adm-panel"), sec = S.adm.section;
   if (!panel || !S.adm.settings) return;
   panel.innerHTML = ADM_RENDER[sec]();
   S.adm.dirty = false;
+  if (sec === "downloads") loadGuardStatus();
   const form = $("#adm-form");
   if (form) {
     form.addEventListener("submit", (e) => { e.preventDefault(); saveAdminForm(); });
@@ -2060,6 +2082,7 @@ async function admTest(btn) {
     const r = await api("POST", `/api/admin/test/${encodeURIComponent(what)}`, what === "smtp" ? { to } : {});
     out.className = "test-result " + (r.ok ? "ok" : "fail");
     out.innerHTML = `${icon(r.ok ? "check" : "alert")}<span>${esc(r.message || (r.ok ? "It works." : "That didn't work."))}</span>`;
+    if (what === "ebookguard") loadGuardStatus();
     if (r.ok) loadHealth().then(() => { renderHealthBanner(); renderAdminNav(); });
   } catch (e) {
     if (e.status === 401) return;
