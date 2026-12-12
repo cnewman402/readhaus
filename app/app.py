@@ -1152,7 +1152,17 @@ async def genres(req: Request):
         asyncio.create_task(refresh_genres())
     out = [{"id": g, "title": APPLE_GENRES[g], "source": "apple", "note": "Top paid on Apple Books",
             "books": apple_covers([dict(b) for b in have.get(str(g), [])])} for g in wanted]
+    await mark_library([b for x in out for b in x["books"]])
     return {"genres": [x for x in out if x["books"]], "loading": any(not x["books"] for x in out)}
+
+
+@app.get("/api/live")
+async def live(req: Request):
+    """Lightweight state for every book in the library, used to update cards while downloads run."""
+    current(req)
+    _lib_idx["t"] = 0
+    idx = await lib_index()
+    return {"books": [{"foreignId": f, **st} for f, st in idx.get("fid", {}).items()]}
 
 
 @app.get("/api/genres/all")
@@ -1187,6 +1197,45 @@ async def hc_find(title: str, names: list) -> dict | None:
     with _apple_db() as c:
         c.execute("insert or replace into hc_match values (?,?,?)", (mk, json.dumps(item) if item else "", time.time()))
     return item
+
+
+# ---------------------------------------------------------------- "already in the library" for any shelf
+_lib_idx: dict = {}
+
+
+async def lib_index() -> dict:
+    """foreignId -> library state, plus title+author -> state (for Apple/NYT books). Cached 20 s."""
+    if _lib_idx.get("t", 0) > time.time() - 20:
+        return _lib_idx
+    try:
+        qm = await queue_map()
+        books = await bx("GET", "/book", params={"limit": 2000})
+    except HTTPException:
+        return _lib_idx or {"fid": {}, "key": {}}
+    fid, key = {}, {}
+    for b in (books or {}).get("items", []):
+        sb = slim_book(b, qm)
+        if sb["state"] == "get":
+            continue
+        st = {"id": sb["id"], "libraryId": sb["id"], "state": sb["state"], "progress": sb["progress"]}
+        if b.get("foreignBookId"):
+            fid[b["foreignBookId"]] = st
+        key[_apple_key(sb["title"], sb["author"])] = st
+    _lib_idx.clear()
+    _lib_idx.update(t=time.time(), fid=fid, key=key)
+    return _lib_idx
+
+
+async def mark_library(items: list) -> list:
+    """Give shelf books their real state (Read / Downloading / Waiting) instead of 'Get book'."""
+    if not bindery_ready() or not items:
+        return items
+    idx = await lib_index()
+    for it in items:
+        st = idx.get("fid", {}).get(it.get("foreignId")) or idx.get("key", {}).get(_apple_key(it.get("title", ""), it.get("author", "")))
+        if st:
+            it.update(st)
+    return items
 
 
 DISCOVER_FILE = DATA / "discover.json"
@@ -1251,12 +1300,13 @@ async def discover(req: Request):
     if _cache.get("data"):
         if _cache.get("t", 0) < time.time() - 6 * 3600 and not _discover_lock.locked():
             asyncio.create_task(refresh_discover())      # serve the saved shelves now, refresh in the background
-        return _with_covers(_cache["data"])
-    return _with_covers(await refresh_discover() or {"sections": [], "authors": []})
+        return await _with_covers(_cache["data"])
+    return await _with_covers(await refresh_discover() or {"sections": [], "authors": []})
 
 
-def _with_covers(data: dict) -> dict:
+async def _with_covers(data: dict) -> dict:
     out = {**data, "sections": [{**sec, "books": apple_covers([dict(b) for b in sec["books"]])} for sec in data["sections"]]}
+    await mark_library([b for sec in out["sections"] for b in sec["books"]])
     return out
 
 
@@ -1639,6 +1689,7 @@ async def grab(book_id: int) -> dict:
 @app.post("/api/books/{bid}/get")
 async def get_book(req: Request, bid: int):
     current(req)
+    _lib_idx["t"] = 0
     return {**await grab(bid), "bookId": bid}
 
 
@@ -1710,6 +1761,7 @@ async def get_by_foreign(req: Request):
             bid = (r.get("existingBook") or {}).get("id") or r.get("id") or (r.get("book") or {}).get("id")
     if not bid:
         raise HTTPException(502, "Couldn't add that book")
+    _lib_idx["t"] = 0
     return {**await grab(bid), "bookId": bid}
 
 
