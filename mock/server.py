@@ -126,9 +126,10 @@ SETTINGS_DEFAULT = {
     "oidc.client_id": "5d1c0a7e-demo-client", "oidc.client_secret": "s3cret", "oidc.scopes": "openid email profile",
     "oidc.allowed": "@example.com", "oidc.admin_group": "",
     "nyt.api_key": "nyt-demo-key", "metadata.fallback": "true",
+    "library.ebook_only": "true", "sab.url": "http://sabnzbd:8080", "sab.api_key": "sab-demo-key",
     "auth.plex": "true", "plex.server_url": "http://192.168.1.30:32400", "plex.allowed": "", "plex.client_id": "mock-plex-client",
 }
-SECRET = {"google.client_secret", "hardcover.token", "bindery.api_key", "smtp.password", "oidc.client_secret", "nyt.api_key"}
+SECRET = {"google.client_secret", "hardcover.token", "bindery.api_key", "smtp.password", "oidc.client_secret", "nyt.api_key", "sab.api_key"}
 AUTH_METHODS = ("local", "emby", "jellyfin", "google", "oidc", "plex")
 USERS_DEFAULT = [
     {"id": 1, "username": "chris", "display_name": "Chris", "source": "local", "email": "", "is_admin": True,
