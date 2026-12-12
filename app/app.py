@@ -57,6 +57,9 @@ SETTINGS = {
     "bindery.root_folder_id": ("BINDERY_ROOT_FOLDER_ID", "", False),       # blank = detect
     "bindery.quality_profile_id": ("BINDERY_QUALITY_PROFILE_ID", "", False),
     "bindery.metadata_profile_id": ("BINDERY_METADATA_PROFILE_ID", "", False),
+    "library.ebook_only": ("EBOOK_ONLY", "true", False),
+    "sab.url": ("SABNZBD_URL", "", False),
+    "sab.api_key": ("SABNZBD_API_KEY", "", True),
     "smtp.host": ("SMTP_HOST", "", False),
     "smtp.port": ("SMTP_PORT", "587", False),
     "smtp.security": ("SMTP_SECURITY", "starttls", False),     # starttls | ssl | none
@@ -1224,6 +1227,102 @@ def book_file(b: dict) -> Path:
 EBOOK_ORDER = [".epub", ".kepub", ".azw3", ".mobi", ".pdf", ".azw", ".fb2", ".cbz", ".txt"]
 
 
+# ---------------------------------------------------------------- e-books only guard
+AUDIO_EXT = {".mp3", ".m4a", ".m4b", ".flac", ".aac", ".ogg", ".opus", ".wma"}
+AUDIO_WORDS = ["audiobook", "audio book", "m4b", "unabridged", "narrated"]
+_guard: dict = {}
+
+
+async def ebook_guard() -> dict:
+    """Keep Bindery e-book only: indexer categories, defaults, reject words, per-book media type.
+    Safe to run repeatedly: it only changes what drifted (for example after a Prowlarr re-sync)."""
+    fixed, checks = [], []
+    for i in await bx("GET", "/indexer") or []:
+        cats = i.get("categories") or []
+        if any(3000 <= c < 4000 for c in cats):
+            i["categories"] = [c for c in cats if not 3000 <= c < 4000] or [7020]
+            await bx("PUT", f"/indexer/{i['id']}", json=i)
+            fixed.append(f"Removed audiobook categories from {i.get('name', 'an indexer')}")
+    checks.append("Indexers search e-book categories only")
+    for key, want in (("default.media_type", "ebook"), ("default.media_type_strict", "true")):
+        try:
+            cur = (await bx("GET", f"/setting/{key}") or {}).get("value")
+        except HTTPException:
+            cur = None
+        if cur != want:
+            await bx("PUT", f"/setting/{key}", json={"value": want})
+            fixed.append(f"Set Bindery {key} to {want}")
+    checks.append("New books default to e-book")
+    try:
+        rw = (await bx("GET", "/setting/search.rejectWords") or {}).get("value") or ""
+    except HTTPException:
+        rw = ""
+    missing = [w for w in AUDIO_WORDS if w.lower() not in rw.lower()]
+    if missing:
+        await bx("PUT", "/setting/search.rejectWords", json={"value": ",".join(x for x in [rw.strip(","), *missing] if x)})
+        fixed.append("Added audiobook words to Bindery's reject list")
+    checks.append("Audiobook releases are rejected")
+    books = await bx("GET", "/book") or []
+    books = books if isinstance(books, list) else books.get("items", [])
+    n = 0
+    for b in books:
+        if b.get("mediaType") not in (None, "ebook"):
+            b["mediaType"] = "ebook"
+            await bx("PUT", f"/book/{b['id']}", json=b)
+            n += 1
+    if n:
+        fixed.append(f"Switched {n} book(s) to e-book")
+    checks.append("Every book is set to e-book")
+    if get("sab.url") and get("sab.api_key"):
+        try:
+            async with httpx.AsyncClient(timeout=20) as c:
+                base = get("sab.url").rstrip("/") + "/api"
+                q = {"apikey": get("sab.api_key"), "output": "json"}
+                misc = (await c.get(base, params={**q, "mode": "get_config", "section": "misc"})).json()["config"]["misc"]
+                have = {e.lower().lstrip(".") for e in misc.get("unwanted_extensions") or []}
+                want = {e.lstrip(".") for e in AUDIO_EXT}
+                if not want <= have or int(misc.get("unwanted_extensions_mode") or 0) != 0 \
+                        or int(misc.get("action_on_unwanted_extensions") or 0) != 2:
+                    for k, v in (("unwanted_extensions", ",".join(sorted(have | want))), ("unwanted_extensions_mode", "0"),
+                                 ("action_on_unwanted_extensions", "2")):
+                        await c.get(base, params={**q, "mode": "set_config", "section": "misc", "keyword": k, "value": v})
+                    fixed.append("Told SABnzbd to abort downloads that contain audio files")
+            checks.append("SABnzbd aborts downloads with audio files")
+        except (httpx.HTTPError, KeyError, ValueError):
+            checks.append("SABnzbd: couldn't check (address or API key?)")
+    audio = []
+    try:
+        audio = [str(f.relative_to(LIBRARY_DIR)) for f in LIBRARY_DIR.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXT]
+    except OSError:
+        pass
+    _guard.clear()
+    _guard.update(at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), checks=checks, fixed=fixed,
+                  audioFiles=len(audio), audioSample=audio[:5])
+    return dict(_guard)
+
+
+async def _guard_loop():
+    while True:
+        await asyncio.sleep(30)
+        try:
+            if flag("library.ebook_only") and bindery_ready():
+                await ebook_guard()
+        except Exception as e:     # never let the guard take the app down
+            _guard.update(error=str(e)[:200])
+        await asyncio.sleep(30 * 60)
+
+
+@app.on_event("startup")
+async def _start_guard():
+    asyncio.create_task(_guard_loop())
+
+
+@app.get("/api/admin/ebook-guard")
+async def guard_status(req: Request):
+    admin(req)
+    return {"enabled": flag("library.ebook_only"), **_guard}
+
+
 @app.get("/api/books/{bid}/download")
 async def download(req: Request, bid: int):
     current(req)
@@ -1342,6 +1441,21 @@ async def admin_test(req: Request, what: str):
             me_ = (d.get("me") or [{}])
             name = (me_[0] if isinstance(me_, list) else me_).get("username", "")
             return {"ok": bool(name), "message": f"Connected to Hardcover as {name}." if name else "Hardcover didn't accept the token."}
+        if what == "sab":
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(get("sab.url").rstrip("/") + "/api", params={"mode": "version", "output": "json",
+                                                                         "apikey": get("sab.api_key")})
+                q = await c.get(get("sab.url").rstrip("/") + "/api", params={"mode": "get_config", "section": "misc",
+                                                                         "output": "json", "apikey": get("sab.api_key")})
+            if q.status_code >= 400 or "config" not in q.text:
+                return {"ok": False, "message": "SABnzbd didn't accept that API key."}
+            return {"ok": True, "message": f"Connected to SABnzbd {r.json().get('version', '')}."}
+        if what == "ebookguard":
+            r = await ebook_guard()
+            msg = "All good: Bindery is e-book only." if not r["fixed"] else "Fixed: " + "; ".join(r["fixed"]) + "."
+            if r["audioFiles"]:
+                msg += f" {r['audioFiles']} audio file(s) are still in the library."
+            return {"ok": not r["audioFiles"], "message": msg}
         if what == "nyt":
             if not get("nyt.api_key"):
                 return {"ok": False, "message": "Paste your NYT API key first."}
@@ -1397,6 +1511,12 @@ async def admin_health(req: Request):
     warnings = []
     if not bindery_ready():
         warnings.append({"level": "error", "area": "bindery", "message": "Not connected to Bindery."})
+    if flag("library.ebook_only") and _guard.get("audioFiles"):
+        warnings.append({"level": "warn", "area": "ebookguard",
+                         "message": f"{_guard['audioFiles']} audiobook file(s) found in the library. Readhaus only serves e-books."})
+    if flag("library.ebook_only") and _guard.get("fixed"):
+        warnings.append({"level": "info", "area": "ebookguard", "message": "E-books only: Readhaus undid a change in Bindery. "
+                         + "; ".join(_guard["fixed"]) + "."})
     if not get("hardcover.token"):
         warnings.append({"level": "error", "area": "hardcover", "message": "No Hardcover token: Discover and search won't work."})
     else:
