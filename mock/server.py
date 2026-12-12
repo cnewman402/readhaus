@@ -127,6 +127,7 @@ SETTINGS_DEFAULT = {
     "oidc.allowed": "@example.com", "oidc.admin_group": "",
     "nyt.api_key": "nyt-demo-key", "metadata.fallback": "true",
     "apple.charts": "true", "apple.covers": "true", "apple.details": "true", "apple.country": "us",
+    "apple.genres": "9032,9003,9020,9031,9008,9010,9015,9002",
     "library.ebook_only": "true", "sab.url": "http://sabnzbd:8080", "sab.api_key": "sab-demo-key",
     "auth.plex": "true", "plex.server_url": "http://192.168.1.30:32400", "plex.allowed": "", "plex.client_id": "mock-plex-client",
 }
@@ -345,6 +346,21 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, [{k: x[k] for k in ("id", "username", "display_name", "source", "email",
                                                           "is_admin", "created_at")}
                                        for x in sorted(STATE["users"], key=lambda x: x["username"].lower())])
+        if p == "/api/genres":
+            names = [(9032, "Mysteries & Thrillers"), (9003, "Romance"), (9020, "Sci-Fi & Fantasy"), (9031, "Fiction & Literature"),
+                     (9008, "Biographies & Memoirs"), (9010, "Children & Teens"), (9015, "History"), (9002, "Nonfiction")]
+            out = []
+            for n, (gid, name) in enumerate(names):
+                bs = ALL[(n * 9) % 60:(n * 9) % 60 + 18]
+                out.append({"id": gid, "title": name, "source": "apple", "note": "Top paid on Apple Books",
+                            "books": [dict(card(dict(b, rank=i + 1, weeks=0) if i < 10 else b)) for i, b in enumerate(bs)]})
+            return self.send(200, {"genres": out, "loading": False})
+        if p == "/api/genres/all":
+            return self.send(200, [{"id": 9032, "name": "Mysteries & Thrillers"}, {"id": 9003, "name": "Romance"},
+                                   {"id": 9020, "name": "Sci-Fi & Fantasy"}, {"id": 9031, "name": "Fiction & Literature"},
+                                   {"id": 9008, "name": "Biographies & Memoirs"}, {"id": 9010, "name": "Children & Teens"},
+                                   {"id": 9015, "name": "History"}, {"id": 9002, "name": "Nonfiction"},
+                                   {"id": 9026, "name": "Comics & Graphic Novels"}, {"id": 9009, "name": "Business & Personal Finance"}])
         if p == "/api/discover":
             secs = [("Trending this month", ALL[0:24], "hardcover", None)]
             if not STATE["settings"]["nyt.api_key"]:   # "Popular now": ranked shelf shown when there's no NYT key
