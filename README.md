@@ -35,6 +35,7 @@ Prowlarr indexers and download client.
 | **Send to your e-reader** | Download, **Send to Kindle** (email), Kobo via its web browser |
 | **Sign-in** | Local accounts, **Emby**, **Jellyfin**, **Plex**, **Google**, or any **OpenID Connect** provider (Authentik, Authelia, Keycloak, Microsoft 365...) - any combination |
 | **Admin settings** | Everything configurable in the app, with connection tests and health warnings |
+| **E-books only** | Keeps audiobooks out automatically: fixes Bindery settings that drift and makes SABnzbd abort audio downloads |
 | **Looks good everywhere** | Desktop, tablet and phone; light and dark mode (follows your device, or pick one in the account menu) |
 
 ## Screenshots
@@ -106,6 +107,8 @@ Every setting can be set in `.env` **or** in **Admin settings** (values saved in
 | Bindery address | `BINDERY_URL` | `http://bindery:8787` | |
 | Bindery API key | `BINDERY_API_KEY` | | Bindery -> Settings -> General -> Security |
 | Bindery folder / profiles | `BINDERY_ROOT_FOLDER_ID`, `BINDERY_QUALITY_PROFILE_ID`, `BINDERY_METADATA_PROFILE_ID` | *(detected)* | Leave blank to detect automatically |
+| E-books only | `EBOOK_ONLY` | `true` | Every 30 min, keeps Bindery from downloading audiobooks (indexer categories, defaults, reject words, per-book type) |
+| SABnzbd (optional) | `SABNZBD_URL`, `SABNZBD_API_KEY` | | With E-books only on, SABnzbd aborts any download that contains audio files |
 | Hardcover token | `HARDCOVER_TOKEN` | | https://hardcover.app/account/api |
 | Open Library fallback | `METADATA_FALLBACK` | `true` | Used when there's no Hardcover token or it expired |
 | NYT Best Sellers | `NYT_API_KEY` | | https://developer.nytimes.com/get-started |
