@@ -89,7 +89,7 @@ Then copy Bindery's **API key** from **Settings → General → Security**. You'
 
 ### 4.1 Get the files
 ```bash
-git clone https://github.com/cnewman402/readhaus.git
+git clone https://github.com/readhaus/readhaus.git
 cd readhaus
 cp .env.example .env
 cp docker-compose.example.yml docker-compose.yml
@@ -171,6 +171,14 @@ Leave them on **Automatic** unless you have more than one of each in Bindery.
 
 ![Downloads, connected](guide/12-admin-downloads-connected.png)
 
+**E-books only** (on by default) keeps audiobooks out. Every 30 minutes Readhaus checks Bindery and quietly undoes
+anything that would download audio: audiobook indexer categories (for example after a Prowlarr sync), audio-friendly
+defaults, and books set to audiobook. The card shows the last check and has a **Check now** button.
+
+| Optional | What it adds |
+|---|---|
+| **SABnzbd address + API key** | Readhaus also tells SABnzbd to **abort any download that contains audio files** (mp3, m4b…) before it downloads. API key: SABnzbd → Config → General |
+
 ### 6.2 Book info (Hardcover, Open Library), recommended
 1. Press **Get a free token**. It opens hardcover.app.
 2. Sign in, or make a free account, then open **Settings → Hardcover API** and copy the token.
@@ -181,8 +189,9 @@ Leave them on **Automatic** unless you have more than one of each in Bindery.
 | Card | What it does |
 |---|---|
 | **Hardcover token** | Best book data. **Tokens expire every January 1.** Readhaus warns admins in December, so just paste a new one. |
-| **NYT Best Sellers** (optional) | Only if you already have an NYT Books API key. NYT sign-ups are currently invite-only. Without it, Discover shows a ranked **Top 10 this week** shelf instead. |
+| **NYT Best Sellers** (optional) | Only if you already have an NYT Books API key (NYT sign-ups are currently invite-only). Shows the NYT lists instead of the Apple Top 10. |
 | **Backup source: Open Library** | On by default. If the Hardcover token is missing or expired, Discover, search and book pages use Open Library (no key). |
+| **Apple Books** (free, no key) | **Top 10 from Apple Books** (Top Paid chart), **Apple Books covers** (publisher art), **Fill gaps from Apple Books** (rating, synopsis and genres when Hardcover has none), **Store country**, and the **Genres tab** picker: tick which of Apple's 25 genre charts appear. All on by default. |
 
 If you skip Hardcover, the banner says Readhaus is using Open Library:
 
@@ -294,7 +303,7 @@ Then send them **[Using Readhaus](USING.md)**. It covers Kindle and Kobo setup.
 
 | Task | How |
 |---|---|
-| **Update** | `git pull && docker compose up -d --build` |
+| **Update** | `docker compose pull && docker compose up -d` (or `docker compose build && docker compose up -d` if you build from source) |
 | **Back up** | Copy the `readhaus-data` folder (it's the `/data` volume): users, settings and the sign-in secret. The books are backed up with Bindery's library. |
 | **Move servers** | Copy `readhaus-data`, `.env` and `docker-compose.yml` to the new host and start it. |
 | **Reset an admin password** | Another admin can do it under **Users**. If you're the only admin, see the [FAQ](FAQ.md#i-forgot-the-only-admin-password). |

@@ -2,7 +2,7 @@
 
 A short guide for everyone in the house. Readhaus works on phones, tablets, computers and e-reader web browsers.
 
-**Contents:** [Sign in](#sign-in) · [Discover](#discover) · [Search](#search) · [A book's page](#a-books-page) ·
+**Contents:** [Sign in](#sign-in) · [Discover](#discover) · [Genres](#genres) · [Search](#search) · [A book's page](#a-books-page) ·
 [Authors](#authors) · [My Books](#my-books) · [Kindle](#send-to-kindle) · [Kobo](#reading-on-a-kobo) ·
 [Other e-readers](#other-e-readers-and-apps) · [Your settings](#your-settings) · [Light or dark](#light-or-dark)
 
@@ -26,7 +26,7 @@ Your home page. It shows:
 
 | Shelf | What's on it |
 |---|---|
-| **Top 10 this week** | The 10 most-read books this week, with big #1–#10 numbers |
+| **Top 10 this week** | The 10 best-selling e-books on Apple Books right now |
 | **Trending this month** | What lots of readers are picking up lately |
 | **Popular new releases** | The most-read books from this year and last |
 | **All-time favorites** | The classics everyone reads |
@@ -34,9 +34,20 @@ Your home page. It shows:
 
 ![Discover](guide/20-discover.png)
 
-The big number beside a cover is its rank. A ribbon in the corner shows a book you already have (or that's on its way).
+In the Top 10, the small blue bookmark on the top-left of each cover is its rank. A ribbon on the top-right shows a book
+you already have (or that's on its way).
 
 ![Top 10 this week](guide/21-discover-top-10.png)
+
+---
+
+## Genres
+
+The **Genres** tab shows the best sellers on Apple Books by genre: Mysteries & Thrillers, Romance, Sci-Fi & Fantasy,
+Fiction & Literature, Biographies & Memoirs, Children & Teens, History and Nonfiction (your admin can change the list).
+Tap a genre button at the top to jump straight to it. The top 10 in each genre wear the same rank bookmarks.
+
+![Genres](guide/35-genres.png)
 
 ---
 

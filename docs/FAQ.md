@@ -31,7 +31,8 @@ book, Send to Kindle, family sign-in, and nothing to configure.
 No. Readhaus serves the files straight from Bindery's library folder.
 
 **Does it do audiobooks, comics or magazines?**
-Not today. Readhaus is for e-books. Bindery can manage audiobooks separately.
+No. Readhaus is for e-books, and **E-books only** (Admin settings → Downloads) actively keeps audiobooks out.
+Comics can show up as e-books if Apple or Bindery list them that way.
 
 **What file formats will people get?**
 Whatever Bindery downloaded, usually EPUB, sometimes PDF, MOBI or AZW3. Your quality profile in Bindery decides
@@ -116,13 +117,27 @@ Without it, Readhaus uses **Open Library** automatically (free, no key), which h
 Hardcover tokens **expire every January 1**. Readhaus warns admins in December. Get a new one at
 <https://hardcover.app/account/api>, paste it into **Admin settings → Book info**, and press **Test**.
 
+**Where do the Top 10, the Genres tab and the covers come from?**
+Apple Books' public charts and catalogue (free, no key): the Top 10 is Apple's Top Paid e-book chart, the Genres tab
+uses Apple's chart for each genre, and covers are the publisher's high-resolution e-book art. Book details (series,
+pages, ratings) come from Hardcover. Each piece has its own switch in **Admin settings → Book info → Apple Books**.
+
+**The Top 10 or a genre shows an older list.**
+Apple's chart server is sometimes slow. Readhaus then keeps the last good list (up to 2 days old) and tries again in
+5 minutes, so a shelf never empties.
+
 **Why can't I get an NYT key?**
 The New York Times currently only accepts developer sign-ups from invited email addresses. You don't need it:
-Discover shows a ranked **Top 10 this week** shelf instead. If you already have a key, paste it in **Book info** to
+Discover's Top 10 comes from Apple Books. If you already have a key, paste it in **Book info** to
 show the NYT Fiction and Nonfiction lists.
 
 **Discover looks the same all day.**
-Discover is cached for 6 hours so it loads instantly. A restart (`docker compose restart readhaus`) refreshes it.
+Discover and Genres refresh every 6 hours in the background, so they always load instantly. Changing a setting in
+Admin settings refreshes them on the next visit.
+
+**Book pages are missing series or page counts.**
+Hardcover allows 60 requests a minute (10 at once) and 5,000 a day. Readhaus stays under that and retries when
+Hardcover says slow down, but on a very busy day details can be briefly missing. They fill in on the next visit.
 
 **Discover is empty or very slow.**
 Test **Hardcover** in **Book info**. If it fails and **Backup source: Open Library** is off, Discover has no
@@ -222,7 +237,7 @@ secret, and don't commit your `.env` file to Git.
 ## Admin & maintenance
 
 **How do I update?**
-`git pull && docker compose up -d --build`. Your users and settings are kept in `/data`.
+`docker compose pull && docker compose up -d`. Your users and settings are kept in `/data`.
 
 **What should I back up?**
 The `readhaus-data` folder (the `/data` volume). Books are backed up with Bindery's library.
@@ -258,6 +273,7 @@ Bindery and your books aren't affected.
 | Stuck on **Waiting for release** | Bindery can't find a copy | Manual search in Bindery; check indexers and Prowlarr allowed hosts |
 | **Download** fails on a Ready book | Library mounted at a different path | Mount at the same path Bindery uses |
 | Kindle gets nothing | Sender not on Amazon's approved list | Add it under Personal Document Settings |
+| Audiobooks keep downloading | E-books only is off, or SABnzbd isn't connected | Admin settings → Downloads → E-books only → **Check now** |
 | Google sign-in error | Redirect URI mismatch | Copy the exact URI from the Google card |
 | Plex "not allowed" | Server not shared with that person | Share a library, or add them to Allowed |
 | SSO user isn't admin | No `groups` claim | Add a groups mapper/claim in your provider |
