@@ -624,8 +624,7 @@ def img(url: str) -> str:
 
 def slim_book(b: dict, queue: dict) -> dict:
     q = queue.get(b["id"])
-    path = b.get("ebookFilePath") or b.get("filePath") or ""
-    if path and b.get("status") == "imported":
+    if b.get("status") == "imported" and ebook_path(b):
         state = "ready"
     elif q:
         state = "downloading"
@@ -1128,10 +1127,11 @@ async def book_detail(req: Request, foreignId: str = "", id: int = 0):
 # ---------------------------------------------------------------- getting books
 async def grab(book_id: int) -> dict:
     b = await bx("GET", f"/book/{book_id}")
-    if b.get("status") == "imported" and (b.get("ebookFilePath") or b.get("filePath")):
+    if b.get("status") == "imported" and ebook_path(b):
         return {"state": "ready", "message": "Already in the library - ready to read."}
-    if not b.get("monitored"):
+    if not b.get("monitored") or b.get("mediaType") != "ebook":
         b["monitored"] = True
+        b["mediaType"] = "ebook"     # Readhaus is for e-books: never let a request grab the audiobook
         await bx("PUT", f"/book/{book_id}", json=b)
     res = await bx("POST", f"/book/{book_id}/search")
     results = (res or {}).get("results") or []
@@ -1193,16 +1193,35 @@ async def get_by_foreign(req: Request):
 LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR", "/books"))
 
 
+def ebook_path(b: dict) -> Path | None:
+    """The e-book file for a Bindery book, or None. Skips audiobooks; looks inside folders."""
+    for raw in (b.get("ebookFilePath"), b.get("filePath")):
+        if not raw:
+            continue
+        p = Path(raw)
+        try:
+            p.resolve().relative_to(LIBRARY_DIR.resolve())
+        except ValueError:
+            continue
+        if p.is_file() and p.suffix.lower() in EBOOK_ORDER:
+            return p
+        if p.is_dir():
+            files = [f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in EBOOK_ORDER]
+            if files:
+                files.sort(key=lambda f: (EBOOK_ORDER.index(f.suffix.lower()), -f.stat().st_size))
+                return files[0]
+    return None
+
+
 def book_file(b: dict) -> Path:
-    p = Path(b.get("ebookFilePath") or b.get("filePath") or "")
     # Bindery reports paths inside its own container; LIBRARY_DIR must be the same folder mounted here.
-    try:
-        p.resolve().relative_to(LIBRARY_DIR.resolve())
-    except ValueError:
-        raise HTTPException(404, "File not found in the library folder")
-    if not p.name or not p.exists():
-        raise HTTPException(404, "File not found")
+    p = ebook_path(b)
+    if not p:
+        raise HTTPException(404, "There's no e-book file for this book yet (only an audiobook, or nothing).")
     return p
+
+
+EBOOK_ORDER = [".epub", ".kepub", ".azw3", ".mobi", ".pdf", ".azw", ".fb2", ".cbz", ".txt"]
 
 
 @app.get("/api/books/{bid}/download")
