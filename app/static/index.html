@@ -167,6 +167,8 @@ main { display: block; max-width: var(--page); margin: 0 auto; padding: var(--s5
 .page-title { font-size: var(--t-2xl); line-height: 1.1; }
 .page-sub { color: var(--ink-muted); margin-top: var(--s2); max-width: 60ch; }
 .section { margin-top: var(--s7); }
+.chart-pair { display: grid; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) { .chart-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); } }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); }
 .section-title { font-size: var(--t-xl); line-height: 1.2; }
 .section-title small { font-family: var(--font-ui); font-size: var(--t-sm); color: var(--ink-muted); font-weight: 500;
@@ -1089,12 +1091,36 @@ async function viewGenres() {
       + (list.length ? list.map(shelf).join("") : `<div class="section">${emptyState(d.loading ? "Loading the genre charts" : "No genres to show",
           d.loading ? "This takes a few seconds the first time. Try again in a moment." : "An admin can pick genres in Admin settings → Book info.",
           `<button class="btn btn-quiet" data-action="retry">${icon("refresh")}Refresh</button>`)}</div>`);
-    if (d.loading && list.length) setTimeout(() => { if (token === S.token && S.view === "genres") route({ keepScroll: true }); }, 8000);
+    if (d.loading && list.length) setTimeout(() => quietGenreRefresh(token), 8000);
     updateScrollButtons();
     startLive();
   } catch (e) {
     if (token === S.token && e.status !== 401) main().innerHTML = errorState(e);
   } finally { main().removeAttribute("aria-busy"); }
+}
+// While the genre charts are still filling in, add new shelves and books in place:
+// no blank page, no lost scroll position, and Get book clicks in progress are left alone.
+async function quietGenreRefresh(token) {
+  if (token !== S.token || S.view !== "genres") return;
+  let d;
+  try { d = await api("GET", "/api/genres"); } catch { return; }
+  if (token !== S.token) return;
+  for (const g of d.genres || []) {
+    const shelf = document.getElementById(`shelf-g${g.id}`);
+    for (const b of g.books) {              // never undo a Get book the server hasn't caught up with yet
+      const prev = S.books.get(keyOf(b));
+      if (prev && prev.state && prev.state !== "get" && (!b.state || b.state === "get")) Object.assign(b, { state: prev.state, progress: prev.progress, id: prev.id, libraryId: prev.libraryId });
+    }
+    if (!shelf) { rememberAll(g.books); continue; }                                   // new genre: shown next time the page opens
+    const have = [...shelf.querySelectorAll("[data-card]")].map((el) => el.dataset.card).join("|");
+    const want = g.books.map(keyOf).join("|");
+    if (have === want || shelf.querySelector("[aria-busy=true]")) { rememberAll(g.books); continue; }
+    const x = shelf.scrollLeft;
+    shelf.innerHTML = g.books.map(card).join("");
+    shelf.scrollLeft = x;
+  }
+  updateScrollButtons();
+  if (d.loading) setTimeout(() => quietGenreRefresh(token), 8000);
 }
 async function viewDiscover() {
   const token = S.token;
@@ -1132,7 +1158,7 @@ async function viewDiscover() {
           <div class="feature-cta" id="feature-cta"></div>
         </div></div>` : ""}
     </section>`;
-    const sectionNote = (s) => s.note || ({ hardcover: "From Hardcover", openlibrary: "From Open Library", nyt: "From The New York Times", apple: "From Apple Books" }[s.source] || "");
+    const sectionNote = (s) => s.note || ({ hardcover: "From Hardcover", openlibrary: "From Open Library", nyt: "From The New York Times", apple: "From Apple Books", amazon: "From Amazon Kindle" }[s.source] || "");
     const shelf = (s, i) => `<section class="section" aria-labelledby="sh-${i}">
       <div class="section-head"><div><h2 class="section-title display" id="sh-${i}">${esc(s.title)}</h2>${sectionNote(s) ? `<p class="section-sub">${esc(sectionNote(s))}</p>` : ""}</div>
         <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-${i}" aria-label="Scroll ${esc(s.title)} left">${icon("left")}</button>
@@ -1143,7 +1169,13 @@ async function viewDiscover() {
         <div class="scroll-btns"><button class="icon-btn" data-scroll="-1" data-target="shelf-au" aria-label="Scroll authors left">${icon("left")}</button>
         <button class="icon-btn" data-scroll="1" data-target="shelf-au" aria-label="Scroll authors right">${icon("right")}</button></div></div>
       <div class="people" id="shelf-au">${d.authors.map((a) => personButton(a)).join("")}</div></section>` : "";
-    const parts = sections.map(shelf);
+    const parts = [];
+    for (let i = 0; i < sections.length; i++) {
+      const s = sections[i], n = sections[i + 1];
+      // Apple Top 10 and the Amazon Kindle Top 10 sit beside each other on wide screens
+      if (s.top10 && n && n.amazonChart) { parts.push(`<div class="chart-pair">${shelf(s, i)}${shelf(n, i + 1)}</div>`); i++; }
+      else parts.push(shelf(s, i));
+    }
     parts.splice(Math.min(2, parts.length), 0, authors);
     main().innerHTML = hero + (sections.length ? parts.join("") : `<div class="section">${emptyState("Nothing to show yet", "Discover lists couldn't be built right now. Try searching for a title or author above.")}</div>`);
     renderFeatureCta();

@@ -164,6 +164,16 @@ def upsert_user(username: str, source: str, display: str = "", email: str = "", 
 
 
 app = FastAPI(title="Readhaus", version=VERSION)
+
+
+from fastapi.exception_handlers import http_exception_handler as _default_http_handler  # noqa: E402
+
+
+@app.exception_handler(HTTPException)
+async def _friendly_http_errors(request, exc: HTTPException):
+    if str(exc.detail).startswith("author-exists"):
+        exc = HTTPException(409, "That author is already in the library. Try again in a moment.")
+    return await _default_http_handler(request, exc)
 app.add_middleware(SessionMiddleware, secret_key=_secret(), max_age=60 * 60 * 24 * 60, same_site="lax",
                    https_only=os.environ.get("COOKIE_SECURE", "auto").lower() == "true")
 
@@ -592,8 +602,26 @@ async def bx(method: str, path: str, **kw):
         except httpx.HTTPError:
             raise HTTPException(502, "Can't reach Bindery")
         if r.status_code >= 400:
-            raise HTTPException(r.status_code, r.text[:300])
+            raise HTTPException(r.status_code, bindery_error(r))
         return r.json() if r.content else None
+
+
+def bindery_error(r) -> str:
+    """Bindery's reply as one readable sentence (never a wall of JSON)."""
+    try:
+        d = r.json()
+    except ValueError:
+        d = None
+    if isinstance(d, dict):
+        if d.get("canonicalAuthor"):        # keep enough for ensure_author to spot "already added"
+            return f'author-exists:{(d["canonicalAuthor"] or {}).get("id", "")}'
+        for k in ("error", "message", "detail", "title"):
+            if isinstance(d.get(k), str) and d[k].strip():
+                return d[k].strip()[:200]
+    t = (r.text or "").strip()
+    if t and not t.startswith(("{", "[", "<")):
+        return t[:200]
+    return f"Bindery couldn't do that right now (error {r.status_code}). Try again in a minute."
 
 
 async def bindery_options() -> dict:
@@ -650,7 +678,7 @@ def slim_book(b: dict, queue: dict) -> dict:
             "progress": round(q.get("percentage") or 0) if q else 0,
             "rating": round(b["averageRating"], 1) if b.get("averageRating") else None,
             "ratings": b.get("ratingsCount") or 0, "added": b.get("createdAt") or "",
-            "format": ep.suffix.lstrip(".").upper() if ep else ""}
+            "format": ep.suffix.lstrip(".").upper() if ep else "", "asin": b.get("asin") or ""}
 
 
 async def queue_map() -> dict:
@@ -854,10 +882,10 @@ async def nyt_sections() -> list:
 
 async def bindery_match(title: str, author: str) -> dict | None:
     """Find a book in Bindery's own catalogue by title + author (used for Open Library / NYT picks)."""
-    items = await bx("GET", "/search/book", params={"term": f"{title} {author}".strip()}) or []
-    t, a = title.lower().split(":")[0].strip(), (author or "").lower().split(" ")[-1]
+    items = await bx("GET", "/search/book", params={"term": f"{_main_title(title)} {author}".strip()}) or []
+    t, a = _main_title(title), (author or "").lower().split(" ")[-1]
     for b in items:
-        bt = (b.get("title") or "").lower()
+        bt = _main_title(b.get("title") or "")
         ba = ((b.get("author") or {}).get("authorName") or "").lower()
         if (t in bt or bt in t) and (not a or a in ba):
             return b
@@ -960,14 +988,17 @@ async def _apple_worker():
 
 
 def apple_covers(items: list) -> list:
-    """Swap in Apple's publisher cover where we already know it (never waits; unknown books get queued)."""
-    if not flag("apple.covers"):
-        return items
+    """Swap in Apple's publisher cover where we already know it (never waits; unknown books get queued).
+    When Apple has no cover for a book, use the cached Amazon/Kindle cover instead (also queued, never waited on)."""
     for it in items:
         if isinstance(it, dict) and it.get("title"):
-            row = apple_cached(it["title"], it.get("author", ""))
+            row = apple_cached(it["title"], it.get("author", "")) if flag("apple.covers") else None
             if row:
-                it["image"] = row["cover"]
+                it["image"] = row["cover"]          # Apple stays the primary cover source
+            elif not str(it.get("foreignId", "")).startswith("amazon:"):
+                cover = amazon_cached(it["title"], it.get("author", ""), asin=str(it.get("asin") or ""))
+                if cover:
+                    it["image"] = cover
     return items
 
 
@@ -1015,7 +1046,7 @@ async def apple_top10() -> list:
         with _apple_db() as c:
             c.execute("create table if not exists hc_match(key text primary key, data text, checked real)")
             m = c.execute("select * from hc_match where key=?", (mk,)).fetchone()
-        if m and m["checked"] > time.time() - (30 if m["data"] else 3) * 86400:
+        if m and m["checked"] > time.time() - (30 if m["data"] else 1) * 86400:
             item = json.loads(m["data"]) if m["data"] else None
         elif hc_ok():
             qq = f"{title.split(':')[0]} {author}".replace('"', " ").replace("\\", " ")
@@ -1047,6 +1078,294 @@ async def apple_top10() -> list:
         seen.add(i["foreignId"])
         out.append(i)
     return [dict(i, rank=n + 1) for n, i in enumerate(out[:10])]
+
+
+# ---------------------------------------------------------------- Amazon Kindle chart & cover fallback
+# Amazon has no public chart feed, so the server reads the public Kindle Best Sellers page a few times a day
+# and keeps the last good copy in /data/amazon-chart-us.json. No Amazon account or credentials are used.
+AMAZON_CHART_URL = "https://www.amazon.com/gp/bestsellers/digital-text"
+AMAZON_CHART_FILE = DATA / "amazon-chart-us.json"
+AMAZON_REFRESH = 8 * 3600
+_AMZ_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+_amazon_chart: dict = {"t": 0.0, "books": [], "source": ""}
+_amazon_lock = asyncio.Lock()
+_amazon_q: list = []
+_amazon_seen: set = set()
+_amazon_last = [0.0]
+_amazon_lock_fetch = asyncio.Lock()
+
+
+def _amz_text(x: str) -> str:
+    return " ".join(_html.unescape(_re.sub(r"<[^>]+>", " ", x or "")).split())
+
+
+def _amz_big_cover(url: str) -> str:
+    """Drop Amazon's size/badge modifiers so the cover is the full publisher image."""
+    m = _re.search(r"/images/I/([^./]+)", url or "")
+    return f"https://m.media-amazon.com/images/I/{m.group(1)}._SL500_.jpg" if m else (url or "")
+
+
+def parse_amazon_chart(page: str) -> list:
+    """Top 10 from the Kindle Best Sellers page: rank, title, author, cover, asin, link."""
+    starts = [m.start() for m in _re.finditer(r'id="gridItemRoot"', page)]
+    out, seen = [], set()
+    for i, s0 in enumerate(starts):
+        chunk = page[s0: starts[i + 1] if i + 1 < len(starts) else s0 + 30000]
+        am = _re.search(r'data-asin="([A-Z0-9]{10})"', chunk)
+        if not am or am.group(1) in seen:
+            continue
+        asin = am.group(1)
+        lines = [_amz_text(x) for x in _re.findall(
+            r'<div[^>]*class="[^"]*p13n-sc-css-line-clamp[^"]*"[^>]*>(.*?)</div>', chunk, _re.S)]
+        alt = _re.search(r'<img[^>]+alt="([^"]*)"', chunk)
+        title = lines[0] if lines and lines[0] else _amz_text(alt.group(1) if alt else "")
+        author = lines[1] if len(lines) > 1 else ""
+        if not title:
+            continue
+        img = _re.search(r'<img[^>]+src="([^"]+)"', chunk)
+        lm = _re.search(r'href="([^"]*?/dp/[A-Z0-9]{10}[^"]*)"', chunk)
+        link = _html.unescape(lm.group(1)) if lm else f"/dp/{asin}"
+        if link.startswith("/"):
+            link = "https://www.amazon.com" + link
+        rm = _re.search(r'zg-bdg-text">#(\d+)<', chunk)
+        seen.add(asin)
+        out.append({"rank": int(rm.group(1)) if rm else len(out) + 1, "title": title, "author": author,
+                    "cover": _amz_big_cover(_html.unescape(img.group(1))) if img else "", "asin": asin, "link": link})
+    out.sort(key=lambda b: b["rank"])
+    return out[:10]
+
+
+def _load_amazon_chart():
+    try:
+        saved = json.loads(AMAZON_CHART_FILE.read_text())
+        if saved.get("books"):
+            _amazon_chart.update(t=float(saved.get("t", 0)), books=saved["books"], source=saved.get("source", "amazon"))
+    except (OSError, ValueError):
+        pass
+
+
+async def refresh_amazon_chart() -> bool:
+    """Fetch and cache the Kindle Top 10. On a block or a changed page, keep the last good copy."""
+    async with _amazon_lock:
+        books, source = [], "amazon"
+        status = None
+        for attempt in range(4):     # Amazon sometimes answers with a bot-check page; retrying usually gets the real one
+            try:
+                async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=_AMZ_HEADERS) as c:
+                    r = await c.get(AMAZON_CHART_URL)
+                status = r.status_code
+                if r.status_code == 200:
+                    books = parse_amazon_chart(r.text)
+            except (httpx.HTTPError, ValueError) as e:
+                print(f"[readhaus] Amazon Kindle chart fetch failed: {type(e).__name__}", flush=True)
+            if len(books) >= 5:
+                break
+            await asyncio.sleep(3 + attempt * 3)
+        if len(books) < 5:
+            print(f"[readhaus] Amazon Kindle chart unavailable (status {status}, parsed {len(books)})", flush=True)
+            books = []
+        if not books and get("nyt.api_key"):
+            # Amazon blocked or changed: NYT Best Sellers (only if an NYT key is saved in settings)
+            try:
+                secs = await nyt_sections()
+                nyt_books = [b for sec in secs[:1] for b in sec.get("books", [])][:10]
+                if nyt_books:
+                    books, source = nyt_books, "nyt"
+            except Exception as e:  # noqa: BLE001
+                print(f"[readhaus] NYT fallback for the Amazon chart failed: {type(e).__name__}", flush=True)
+        if not books:
+            _amazon_chart["tried"] = time.time()
+            return False
+        _amazon_chart.update(t=time.time(), books=books, source=source, tried=time.time())
+        try:
+            AMAZON_CHART_FILE.write_text(json.dumps({"t": _amazon_chart["t"], "source": source, "books": books}))
+        except OSError:
+            pass
+        return True
+
+
+async def _amazon_chart_loop():
+    await asyncio.sleep(5)
+    while True:
+        if _amazon_chart.get("t", 0) < time.time() - AMAZON_REFRESH:
+            try:
+                await refresh_amazon_chart()
+            except Exception as e:  # noqa: BLE001 - keep the loop alive
+                print(f"[readhaus] Amazon chart refresh error: {type(e).__name__}", flush=True)
+        await asyncio.sleep(1800)
+
+
+async def amazon_chart_section() -> dict | None:
+    if not _amazon_chart.get("books") and _amazon_chart.get("tried", 0) < time.time() - 600:
+        try:
+            await asyncio.wait_for(refresh_amazon_chart(), 20)
+        except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+            pass
+    books = _amazon_chart.get("books") or []
+    if not books:
+        return None
+    if _amazon_chart.get("source") == "nyt":
+        return {"title": "Top 10 on the NYT list", "note": "New York Times Best Sellers (Amazon chart unavailable)",
+                "source": "nyt", "top10": True, "books": [dict(b, rank=i + 1) for i, b in enumerate(books[:10])]}
+    out = []
+    for i, b in enumerate(books[:10]):
+        title = _clean_chart_title(b["title"])
+        item = {"foreignId": f"amazon:{b['asin']}", "title": title, "author": b.get("author", ""), "year": "",
+                "authorForeignId": "", "image": b.get("cover", ""), "state": "get", "rank": i + 1,
+                "asin": b["asin"], "amazonUrl": b.get("link", "")}
+        _meta[item["foreignId"]] = dict(item)
+        out.append(item)
+    return {"title": "Top 10 on Kindle", "note": "Kindle Best Sellers on Amazon right now",
+            "source": "amazon", "top10": True, "books": out}
+
+
+# ---- Amazon/Kindle covers, used only when Apple Books has no cover for a book
+def _amazon_db():
+    c = db()
+    c.execute("create table if not exists amazon_book(key text primary key, cover text, asin text, checked real)")
+    return c
+
+
+def amazon_cached(title: str, author: str, queue: bool = True, asin: str = "") -> str:
+    if not title:
+        return ""
+    k = _apple_key(title, author)
+    with _amazon_db() as c:
+        row = c.execute("select * from amazon_book where key=?", (k,)).fetchone()
+    stale = not row or row["checked"] < time.time() - (30 if row["cover"] else 7) * 86400
+    if stale and queue and k not in _amazon_seen:
+        _amazon_seen.add(k)
+        _amazon_q.append((k, title, author, asin or ""))
+    return row["cover"] if row and row["cover"] else ""
+
+
+def _isbn10(x: str) -> str:
+    """ISBN-10 (or an ISBN-13 starting 978 converted to ISBN-10); '' if it isn't one."""
+    x = _re.sub(r"[^0-9Xx]", "", x or "").upper()
+    if len(x) == 10:
+        return x
+    if len(x) == 13 and x.startswith("978"):
+        core = x[3:12]
+        chk = (11 - sum((10 - i) * int(d) for i, d in enumerate(core)) % 11) % 11
+        return core + ("X" if chk == 10 else str(chk))
+    return ""
+
+
+async def _amazon_p_cover(c: httpx.AsyncClient, ident: str) -> str:
+    """Amazon's public cover image for an ASIN or ISBN-10. Missing images come back as a tiny GIF."""
+    if not ident:
+        return ""
+    url = f"https://m.media-amazon.com/images/P/{ident}.01.LZZZZZZZ.jpg"
+    try:
+        r = await c.get(url)
+    except httpx.HTTPError:
+        return ""
+    if r.status_code == 200 and (r.headers.get("content-type") or "").startswith("image/jpeg") and len(r.content) > 3000:
+        return url
+    return ""
+
+
+async def _ol_isbns(title: str, author: str) -> list:
+    """ISBN-10s for this book from Open Library (public, no key), best title match first."""
+    try:
+        async with httpx.AsyncClient(timeout=20, headers=OL_HEADERS) as c:
+            r = await c.get("https://openlibrary.org/search.json", params={
+                "title": _main_title(title), "author": author or "", "fields": "title,author_name,isbn", "limit": 5})
+        docs = r.json().get("docs", []) if r.status_code == 200 else []
+    except (httpx.HTTPError, ValueError):
+        return []
+    want, last = _main_title(title), (author or "").lower().split(" ")[-1]
+    out = []
+    if not any(d.get("isbn") for d in docs):
+        # Some Open Library records carry no ISBNs; the shorter main title usually finds editions that do
+        short = " ".join(want.split()[:3])
+        try:
+            async with httpx.AsyncClient(timeout=20, headers=OL_HEADERS) as c:
+                r = await c.get("https://openlibrary.org/search.json", params={
+                    "title": short, "author": author or "", "fields": "title,author_name,isbn", "limit": 5})
+            docs = docs + (r.json().get("docs", []) if r.status_code == 200 else [])
+        except (httpx.HTTPError, ValueError):
+            pass
+
+    def same(dt: str) -> bool:
+        dt = _main_title(dt)
+        if not dt or not want:
+            return False
+        # "The Hobbit or There and Back Again" vs Open Library's "The Hobbit"
+        return dt == want or (len(dt) >= 6 and want.startswith(dt + " ")) or (len(want) >= 6 and dt.startswith(want + " "))
+    docs = sorted(docs, key=lambda d: _main_title(d.get("title", "")) != want)
+    for d in docs:
+        if not same(d.get("title", "")):
+            continue
+        if last and not any(last in (n or "").lower() for n in d.get("author_name") or []):
+            continue
+        for i in d.get("isbn") or []:
+            i10 = _isbn10(i)
+            if i10 and i10 not in out:
+                out.append(i10)
+    return out[:6]
+
+
+async def amazon_lookup(title: str, author: str, asin: str = "", isbn: str = "") -> str:
+    """Amazon/Kindle cover for a book Apple Books doesn't have.
+    Uses Amazon's public cover-image service by ASIN (Bindery knows it for library books) or by ISBN-10
+    (from the cached Kindle chart, or looked up on Open Library). Amazon's search pages often answer 503
+    to servers, so they are only a last resort. Result is cached in amazon_book, like apple_book."""
+    k = _apple_key(title, author)
+    cover, found = "", ""
+    ids = []
+    if asin and _re.fullmatch(r"[A-Z0-9]{10}", asin.upper()):
+        ids.append(asin.upper())
+    if isbn and _isbn10(isbn):
+        ids.append(_isbn10(isbn))
+    want, last = _apple_key(_clean_chart_title(title), author), None
+    for b in _amazon_chart.get("books") or []:
+        if isinstance(b, dict) and b.get("asin") and _apple_key(_clean_chart_title(b.get("title", "")), b.get("author", "")) == want:
+            ids.append(b["asin"])
+            if b.get("cover"):
+                cover, found = b["cover"], b["asin"]
+    async with _amazon_lock_fetch:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True, headers=_AMZ_HEADERS) as c:
+            if not cover:
+                for i in ids:
+                    cover = await _amazon_p_cover(c, i)
+                    if cover:
+                        found = i
+                        break
+            if not cover:
+                for i in await _ol_isbns(title, author):
+                    cover = await _amazon_p_cover(c, i)
+                    if cover:
+                        found = i
+                        break
+            if not cover:   # last resort: Amazon's public Kindle search (often blocked for servers)
+                try:
+                    r = await c.get("https://www.amazon.com/s", params={
+                        "k": f"{_main_title(title)} {author}".strip(), "i": "digital-text"})
+                    if r.status_code == 200 and "s-search-result" in r.text:
+                        cover, found = _parse_amazon_search(r.text, title, author)
+                except httpx.HTTPError:
+                    pass
+    with _amazon_db() as c:
+        c.execute("insert or replace into amazon_book values (?,?,?,?)", (k, cover, found, time.time()))
+    return cover
+
+
+async def _amazon_worker():
+    while True:
+        await asyncio.sleep(2)
+        while _amazon_q:
+            k, t, a, asin = _amazon_q.pop(0)
+            try:
+                await amazon_lookup(t, a, asin)
+            except Exception:  # noqa: BLE001
+                pass
+            _amazon_seen.discard(k)
 
 
 # ---------------------------------------------------------------- Apple Books genre charts (Genres tab)
@@ -1160,8 +1479,14 @@ async def genres(req: Request):
 async def live(req: Request):
     """Lightweight state for every book in the library, used to update cards while downloads run."""
     current(req)
-    _lib_idx["t"] = 0
-    idx = await lib_index()
+    idx = _lib_idx
+    if "fid" not in idx:
+        try:
+            idx = await asyncio.wait_for(asyncio.shield(_lib_task(3)), 5)
+        except asyncio.TimeoutError:
+            return {"books": []}
+    elif idx.get("t", 0) < time.time() - 3:
+        _lib_task(3)                     # answers right away; the next poll gets the newer numbers
     return {"books": [{"foreignId": f, **st} for f, st in idx.get("fid", {}).items()]}
 
 
@@ -1171,26 +1496,42 @@ async def genres_all(req: Request):
     return [{"id": k, "name": v} for k, v in APPLE_GENRES.items()]
 
 
+def _main_title(t: str) -> str:
+    """'Challenger: A True Story of Heroism...' -> 'challenger' (drops subtitles and series in brackets)."""
+    return _norm(_re.split(r"[:(\[]| - ", t or "")[0])
+
+
 async def hc_find(title: str, names: list) -> dict | None:
     """Match a book to Hardcover by title + any author (cached). Returns a slim book or None."""
     if not title:
         return None
-    mk = f"chart|{_apple_key(title, names[0] if names else '')}"
+    mk = f"chart2|{_apple_key(title, names[0] if names else '')}"
     with _apple_db() as c:
         c.execute("create table if not exists hc_match(key text primary key, data text, checked real)")
         m = c.execute("select * from hc_match where key=?", (mk,)).fetchone()
-    if m and m["checked"] > time.time() - (30 if m["data"] else 3) * 86400:
+    if m and m["checked"] > time.time() - (30 if m["data"] else 1) * 86400:
         return json.loads(m["data"]) if m["data"] else None
     if not hc_ok():
         return None
-    qq = f"{title.split(':')[0]} {names[0] if names else ''}".replace('"', " ").replace("\\", " ")
-    d = await hc_safe(f'query {{ search(query: "{qq}", query_type: "Book", per_page: 5, page: 1) {{ results }} }}')
-    if d is None:
-        return None
-    hits = [h["document"] for h in ((((d or {}).get("search") or {}).get("results") or {}).get("hits") or [])]
-    lasts = [n.lower().split(" ")[-1] for n in names] or [""]
-    h = next((h for h in hits if h.get("slug") and _norm(h.get("title", "")) == _norm(title)
-              and any(ln in (n or "").lower() for n in h.get("author_names") or [] for ln in lasts)), None)
+    main_t = _main_title(title)
+    lasts = [n.lower().split(" ")[-1] for n in names if n] or [""]
+
+    def pick(hits):
+        def by(h):
+            return any(ln in (n or "").lower() for n in h.get("author_names") or [] for ln in lasts)
+        exact = [h for h in hits if h.get("slug") and by(h) and _norm(h.get("title", "")) == _norm(title)]
+        main = [h for h in hits if h.get("slug") and by(h) and _main_title(h.get("title", "")) == main_t]
+        return (exact or main or [None])[0]
+
+    h = None
+    for qq in (f"{main_t} {names[0] if names else ''}", main_t):   # with the author, then the title alone
+        qq = qq.replace('"', " ").replace("\\", " ")
+        d = await hc_safe(f'query {{ search(query: "{qq}", query_type: "Book", per_page: 10, page: 1) {{ results }} }}')
+        if d is None:
+            return None          # Hardcover busy: don't remember a miss
+        h = pick([x["document"] for x in ((((d or {}).get("search") or {}).get("results") or {}).get("hits") or [])])
+        if h:
+            break
     item = {"foreignId": f"hc:{h['slug']}", "title": h.get("title") or title,
             "author": (h.get("author_names") or names or [""])[0], "year": str(h.get("release_year") or ""),
             "authorForeignId": ""} if h else None
@@ -1203,15 +1544,47 @@ async def hc_find(title: str, names: list) -> dict | None:
 _lib_idx: dict = {}
 
 
-async def lib_index() -> dict:
-    """foreignId -> library state, plus title+author -> state (for Apple/NYT books). Cached 20 s."""
-    if _lib_idx.get("t", 0) > time.time() - 20:
+_lib_lock = asyncio.Lock()
+
+
+async def lib_index(max_age: float = 20) -> dict:
+    """foreignId -> library state, plus title+author -> state (for Apple/NYT books).
+    One refresh at a time; if Bindery is slow (busy adding an author), pages use the last copy."""
+    if _lib_idx.get("t", 0) > time.time() - max_age:
         return _lib_idx
-    try:
-        qm = await queue_map()
-        books = await bx("GET", "/book", params={"limit": 2000})
-    except HTTPException:
-        return _lib_idx or {"fid": {}, "key": {}}
+    if _lib_lock.locked() and "fid" in _lib_idx:
+        return _lib_idx
+    async with _lib_lock:
+        if _lib_idx.get("t", 0) > time.time() - max_age:
+            return _lib_idx
+        try:
+            qm, books = await asyncio.wait_for(asyncio.gather(queue_map(), bx("GET", "/book", params={"limit": 5000})), 60)
+        except (HTTPException, asyncio.TimeoutError, httpx.HTTPError):
+            _lib_idx["t"] = time.time() - max_age + 5          # try again in a few seconds
+            return _lib_idx if "fid" in _lib_idx else {"fid": {}, "key": {}}
+        return _build_lib_index(qm, books)
+
+
+_lib_bg: list = [None]
+
+
+def _lib_task(max_age: float = 20):
+    """One background refresh of the library index at a time."""
+    if _lib_bg[0] is None or _lib_bg[0].done():
+        _lib_bg[0] = asyncio.create_task(lib_index(max_age))
+    return _lib_bg[0]
+
+
+async def _lib_loop():
+    while True:
+        try:
+            await lib_index()
+        except Exception as e:  # noqa: BLE001 - keep the loop alive
+            print("[readhaus] library check failed:", e)
+        await asyncio.sleep(20)
+
+
+def _build_lib_index(qm, books) -> dict:
     fid, key = {}, {}
     for b in (books or {}).get("items", []):
         sb = slim_book(b, qm)
@@ -1230,7 +1603,14 @@ async def mark_library(items: list) -> list:
     """Give shelf books their real state (Read / Downloading / Waiting) instead of 'Get book'."""
     if not bindery_ready() or not items:
         return items
-    idx = await lib_index()
+    idx = _lib_idx
+    if "fid" not in idx:                                   # very first page after a restart: wait briefly
+        try:
+            idx = await asyncio.wait_for(asyncio.shield(_lib_task()), 2)
+        except asyncio.TimeoutError:
+            return items
+    elif idx.get("t", 0) < time.time() - 20:
+        _lib_task()                                        # refresh in the background; pages never wait
     for it in items:
         st = idx.get("fid", {}).get(it.get("foreignId")) or idx.get("key", {}).get(_apple_key(it.get("title", ""), it.get("author", "")))
         if st:
@@ -1249,7 +1629,7 @@ def _load_discover_cache():
             _cache.update(t=float(saved.get("t", 0)), data=saved["data"])
             for sec in saved["data"]["sections"]:
                 for b in sec["books"]:
-                    if str(b.get("foreignId", "")).startswith(("apple:", "nyt:")):
+                    if str(b.get("foreignId", "")).startswith(("apple:", "nyt:", "amazon:")):
                         _meta.setdefault(b["foreignId"], b)
     except (OSError, ValueError):
         pass
@@ -1300,8 +1680,24 @@ async def discover(req: Request):
     if _cache.get("data"):
         if _cache.get("t", 0) < time.time() - 6 * 3600 and not _discover_lock.locked():
             asyncio.create_task(refresh_discover())      # serve the saved shelves now, refresh in the background
-        return await _with_covers(_cache["data"])
-    return await _with_covers(await refresh_discover() or {"sections": [], "authors": []})
+        return await _with_amazon_chart(await _with_covers(_cache["data"]))
+    return await _with_amazon_chart(await _with_covers(await refresh_discover() or {"sections": [], "authors": []}))
+
+
+async def _with_amazon_chart(data: dict) -> dict:
+    """Put the Amazon Kindle Top 10 beside the Apple Top 10 (right after it)."""
+    try:
+        sec = await amazon_chart_section()
+    except Exception as e:  # noqa: BLE001
+        print(f"[readhaus] Amazon chart section error: {type(e).__name__}", flush=True)
+        sec = None
+    if not sec:
+        return data
+    sections = [s for s in data.get("sections", []) if s.get("source") != "amazon" or not s.get("amazonChart")]
+    sec["amazonChart"] = True
+    pos = next((i + 1 for i, s in enumerate(sections) if s.get("top10")), 0)
+    sections.insert(pos, sec)
+    return {**data, "sections": sections}
 
 
 async def _with_covers(data: dict) -> dict:
@@ -1464,8 +1860,18 @@ async def add_author(req: Request):
     return {"id": await ensure_author(b["name"], b.get("foreignId", ""))}
 
 
+_author_locks: dict = {}
+
+
 async def ensure_author(name: str, fid: str = "") -> int:
-    """The Bindery id of this author, adding them (not following new books) if they aren't in the library yet."""
+    """The Bindery id of this author, adding them (not following new books) if they aren't in the library yet.
+    Two quick clicks on the same author wait for each other instead of adding the author twice."""
+    lock = _author_locks.setdefault(name.lower(), asyncio.Lock())
+    async with lock:
+        return await _ensure_author(name, fid)
+
+
+async def _ensure_author(name: str, fid: str = "") -> int:
     for x in await library_authors():
         if (fid and x["foreignAuthorId"] == fid) or x["authorName"].lower() == name.lower():
             return x["id"]
@@ -1480,10 +1886,20 @@ async def ensure_author(name: str, fid: str = "") -> int:
             if x["foreignAuthorId"] == fid:
                 return x["id"]
     i = await ids()
-    r = await bx("POST", "/author", json={"foreignAuthorId": fid, "authorName": name,
-                                          "monitored": True, "searchOnAdd": False, "monitorNewItems": "none",
-                                          "rootFolderId": i["root_folder_id"], "qualityProfileId": i["quality_profile_id"],
-                                          "metadataProfileId": i["metadata_profile_id"]})
+    try:
+        r = await bx("POST", "/author", json={"foreignAuthorId": fid, "authorName": name,
+                                              "monitored": True, "searchOnAdd": False, "monitorNewItems": "none",
+                                              "rootFolderId": i["root_folder_id"], "qualityProfileId": i["quality_profile_id"],
+                                              "metadataProfileId": i["metadata_profile_id"]})
+    except HTTPException as e:
+        if str(e.detail).startswith("author-exists:"):      # Bindery already has this author (maybe under another name)
+            aid = str(e.detail).split(":", 1)[1]
+            if aid.isdigit():
+                return int(aid)
+            for x in await library_authors():
+                if x["authorName"].lower() == name.lower():
+                    return x["id"]
+        raise
     return r["id"]
 
 
@@ -1564,7 +1980,7 @@ async def library(req: Request):
 async def book_detail(req: Request, foreignId: str = "", id: int = 0):
     current(req)
     out = await _book_detail(foreignId, id)
-    if foreignId.startswith("apple:") and not id and out.get("title"):
+    if foreignId.startswith(("apple:", "amazon:")) and not id and out.get("title"):
         m = _meta.get(foreignId) or {}
         hcb = await hc_find(out["title"], m.get("authors") or [out.get("author", "")])
         if hcb:        # the same book on Hardcover: add series, pages, rating and genres
@@ -1587,6 +2003,15 @@ async def book_detail(req: Request, foreignId: str = "", id: int = 0):
         if row:
             if flag("apple.covers"):
                 out["image"] = row["cover"]
+        elif not foreignId.startswith("amazon:"):
+            cover = amazon_cached(out["title"], out.get("author", ""), queue=False)
+            if not cover:
+                try:
+                    cover = await asyncio.wait_for(amazon_lookup(out["title"], out.get("author", "")), 8)
+                except asyncio.TimeoutError:
+                    cover = ""
+            if cover:
+                out["image"] = cover
             if flag("apple.details"):
                 desc = out.get("description") or ""
                 if len(desc) < 120 and row["description"]:
@@ -1600,7 +2025,7 @@ async def book_detail(req: Request, foreignId: str = "", id: int = 0):
 
 
 async def _book_detail(foreignId: str, id: int) -> dict:
-    if foreignId.startswith(("ol:", "nyt:", "apple:")) and not id:
+    if foreignId.startswith(("ol:", "nyt:", "apple:", "amazon:")) and not id:
         m = dict(_meta.get(foreignId, {}))
         if foreignId.startswith("ol:"):
             try:
@@ -1704,7 +2129,7 @@ async def find_in_library(fid: str, title: str, author: str) -> int | None:
     res = res if isinstance(res, list) else (res or {}).get("results", [])
     for x in res:
         if x.get("libraryBookId") and (x.get("foreignBookId") == fid or
-                                       (x.get("title", "").lower() == title.lower() and fid.startswith(("ol:", "nyt:", "apple:")))):
+                                       (x.get("title", "").lower() == title.lower() and fid.startswith(("ol:", "nyt:", "apple:", "amazon:")))):
             return x["libraryBookId"]
     return None
 
@@ -1716,7 +2141,7 @@ async def get_by_foreign(req: Request):
     b = await req.json()
     bid = b.get("libraryId")
     fid = b["foreignId"]
-    if not bid and fid.startswith(("ol:", "nyt:", "apple:")):
+    if not bid and fid.startswith(("ol:", "nyt:", "apple:", "amazon:")):
         m = _meta.get(fid) or {}
         if fid.startswith("ol:") and not m.get("author"):
             try:
@@ -1730,7 +2155,7 @@ async def get_by_foreign(req: Request):
         else:
             hcb = await hc_find(m.get("title", ""), m.get("authors") or [m.get("author", "")]) if m else None
             if not hcb:
-                raise HTTPException(404, "Couldn't match that book in Bindery's catalogue. Try searching for it by title.")
+                raise HTTPException(404, "Couldn't find that edition to download. Try the search box with the book's title.")
             fid = hcb["foreignId"]
             b.setdefault("title", hcb["title"]); b.setdefault("author", hcb["author"])
     if not bid:
@@ -1757,7 +2182,8 @@ async def get_by_foreign(req: Request):
                     r = resp.json() if resp.content else {}
         if not bid:
             if resp.status_code >= 400 and not r.get("existingBook"):
-                raise HTTPException(resp.status_code, r.get("error", "Couldn't add that book"))
+                raise HTTPException(resp.status_code, bindery_error(resp) if not str(bindery_error(resp)).startswith("author-exists")
+                                    else "Bindery is still adding this author. Try again in a minute.")
             bid = (r.get("existingBook") or {}).get("id") or r.get("id") or (r.get("book") or {}).get("id")
     if not bid:
         raise HTTPException(502, "Couldn't add that book")
@@ -1887,7 +2313,11 @@ async def _guard_loop():
 @app.on_event("startup")
 async def _start_guard():
     asyncio.create_task(_guard_loop())
+    asyncio.create_task(_lib_loop())
     asyncio.create_task(_apple_worker())
+    _load_amazon_chart()
+    asyncio.create_task(_amazon_chart_loop())
+    asyncio.create_task(_amazon_worker())
     _load_discover_cache()
     _load_genres()
     if _cache.get("t", 0) < time.time() - 6 * 3600:

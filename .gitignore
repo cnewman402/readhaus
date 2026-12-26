@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 shots/
 mock/__pycache__/
+*.db
+*.db-shm
+*.db-wal
