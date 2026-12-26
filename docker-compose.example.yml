@@ -19,6 +19,9 @@ services:
       # Bindery's library folder, mounted at the SAME path Bindery uses inside its container (usually /books).
       # Read-only is fine: Readhaus only serves the files for download / Send to Kindle.
       - ${BINDERY_LIBRARY_HOST_PATH}:/books:ro
+      # Optional: a Calibre / Calibre-Web (Automated) library. Its books then show up in My Books too,
+      # except ones Bindery already has. Read-only: Readhaus never changes it.
+      # - /path/to/calibre-library:/calibre-library:ro
     ports:
       - "8090:8090"
     restart: unless-stopped

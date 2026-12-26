@@ -32,7 +32,7 @@ Prowlarr indexers and download client.
 | **Search** | Books and authors, with covers |
 | **Book pages** | Synopsis, series, pages, rating, genres, and one button to get it |
 | **Follow authors** | New books by followed authors arrive automatically |
-| **My Books** | Downloading / waiting / ready, sort by title, author, year, rating, popularity, filter by genre and format |
+| **My Books** | Downloading / waiting / ready, sort by title, author, year, rating, popularity, filter by genre and format. Also lists books from a Calibre / Calibre-Web library when one is mounted |
 | **Send to your e-reader** | Download, **Send to Kindle** (email), Kobo via its web browser |
 | **Sign-in** | Local accounts, **Emby**, **Jellyfin**, **Plex**, **Google**, or any **OpenID Connect** provider (Authentik, Authelia, Keycloak, Microsoft 365...) - any combination |
 | **Admin settings** | Everything configurable in the app, with connection tests and health warnings |
@@ -121,6 +121,7 @@ Every setting can be set in `.env` **or** in **Admin settings** (values saved in
 | Single sign-on (OIDC) | `AUTH_OIDC`, `OIDC_NAME`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_SCOPES`, `OIDC_ALLOWED`, `OIDC_ADMIN_GROUP` | `false` | Redirect URI: `<PUBLIC_URL>/auth/oidc/callback` |
 | Google sign-in | `AUTH_GOOGLE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED` | `false` | Only listed emails / `@domains` can sign in |
 | Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SENDER` | | Enables Send to Kindle |
+| Calibre library (optional) | `CALIBRE_LIBRARY_DIR` | `/calibre-library` | Folder of a Calibre / Calibre-Web library mounted into Readhaus (read-only is fine). Its books appear in My Books next to Bindery's, and Download and Send to Kindle work for them. Books Bindery already has are shown once |
 
 Data (users, settings) lives in the `/data` volume. Back it up.
 

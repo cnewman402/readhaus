@@ -1558,7 +1558,7 @@ async def lib_index(max_age: float = 20) -> dict:
         if _lib_idx.get("t", 0) > time.time() - max_age:
             return _lib_idx
         try:
-            qm, books = await asyncio.wait_for(asyncio.gather(queue_map(), bx("GET", "/book", params={"limit": 5000})), 60)
+            qm, books = await asyncio.wait_for(asyncio.gather(queue_map(), bindery_all_books()), 60)
         except (HTTPException, asyncio.TimeoutError, httpx.HTTPError):
             _lib_idx["t"] = time.time() - max_age + 5          # try again in a few seconds
             return _lib_idx if "fid" in _lib_idx else {"fid": {}, "key": {}}
@@ -1586,14 +1586,24 @@ async def _lib_loop():
 
 def _build_lib_index(qm, books) -> dict:
     fid, key = {}, {}
-    for b in (books or {}).get("items", []):
+    items = (books or {}).get("items", [])
+    mine = []
+    for b in items:
         sb = slim_book(b, qm)
         if sb["state"] == "get":
             continue
+        mine.append(sb)
         st = {"id": sb["id"], "libraryId": sb["id"], "state": sb["state"], "progress": sb["progress"]}
         if b.get("foreignBookId"):
             fid[b["foreignBookId"]] = st
         key[_apple_key(sb["title"], sb["author"])] = st
+    try:
+        for sb in merge_calibre(mine, items)[len(mine):]:
+            st = {"id": sb["id"], "libraryId": sb["id"], "state": "ready", "progress": 0}
+            fid[sb["foreignId"]] = st
+            key.setdefault(_apple_key(sb["title"], sb["author"]), st)
+    except Exception as e:  # noqa: BLE001 - the Calibre library is optional
+        print("[readhaus] Calibre library check failed:", e, flush=True)
     _lib_idx.clear()
     _lib_idx.update(t=time.time(), fid=fid, key=key)
     return _lib_idx
@@ -1799,7 +1809,7 @@ async def ol_search_lib(q: str) -> dict:
     except (httpx.HTTPError, ValueError):
         raise HTTPException(502, "Couldn't reach Open Library")
     try:
-        books = await bx("GET", "/book", params={"limit": 2000})
+        books = await bindery_all_books()
         lib = {((b.get("title") or "").lower(), ((b.get("author") or {}).get("authorName") or "").lower()): b
                for b in (books or {}).get("items", [])}
         for b in res["books"]:
@@ -1819,7 +1829,7 @@ async def hc_search(q: str) -> dict:
         return [h["document"] for h in (((d.get("search") or {}).get("results") or {}).get("hits") or [])]
     lib = {}
     try:
-        books = await bx("GET", "/book", params={"limit": 2000})
+        books = await bindery_all_books()
         lib = {b["foreignBookId"]: b for b in (books or {}).get("items", [])}
     except HTTPException:
         pass
@@ -1907,7 +1917,7 @@ async def _ensure_author(name: str, fid: str = "") -> int:
 async def author(req: Request, aid: int):
     current(req)
     a = await bx("GET", f"/author/{aid}")
-    books = await bx("GET", "/book", params={"authorId": aid, "limit": 500})
+    books = await bindery_all_books({"authorId": aid})
     qm = await queue_map()
     items = [slim_book(b, qm) for b in (books or {}).get("items", []) if not b.get("excluded")]
     items.sort(key=lambda b: (b["year"] or "0000"), reverse=True)
@@ -1964,21 +1974,289 @@ async def enrich(items: list[dict]):
                 i["rating"], i["ratings"] = round(r["rating"], 1), r["ratings"] or 0
 
 
+# ---------------------------------------------------------------- Calibre-Web / Calibre library
+# Books added through Calibre-Web (for example dropped into its ingest folder) live in a Calibre
+# library. When that library is mounted here (read-only is fine), Readhaus lists its books in
+# My Books next to Bindery's, leaving out books Bindery already has.
+CALIBRE_DIR = Path(os.environ.get("CALIBRE_LIBRARY_DIR", "/calibre-library"))
+CALIBRE_ID_BASE = 1_000_000_000          # Readhaus id for Calibre book N is -(CALIBRE_ID_BASE + N)
+CALIBRE_FORMATS = ["EPUB", "KEPUB", "AZW3", "MOBI", "PDF", "AZW", "FB2", "CBZ", "TXT"]
+_calibre: dict = {"sig": None, "books": [], "checked": 0.0}
+_calibre_lock = __import__("threading").Lock()
+
+
+def is_calibre_id(bid) -> bool:
+    try:
+        return int(bid) <= -CALIBRE_ID_BASE
+    except (TypeError, ValueError):
+        return False
+
+
+def _calibre_sig():
+    sig = []
+    for name in ("metadata.db", "metadata.db-wal"):
+        try:
+            st = (CALIBRE_DIR / name).stat()
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig) if sig[0] else None
+
+
+def _calibre_connect():
+    """Open metadata.db read-only. If SQLite can't use the write-ahead log on a read-only mount,
+    open the main file as immutable and replay a copy of the log ourselves."""
+    src = CALIBRE_DIR / "metadata.db"
+    try:
+        c = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=5)
+        c.execute("select count(*) from books").fetchone()
+        return c, None
+    except sqlite3.Error:
+        pass
+    import shutil, tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="readhaus-calibre-"))
+    shutil.copy2(src, tmp / "metadata.db")
+    wal = CALIBRE_DIR / "metadata.db-wal"
+    if wal.exists():
+        shutil.copy2(wal, tmp / "metadata.db-wal")
+    c = sqlite3.connect(tmp / "metadata.db", timeout=5)
+    c.execute("select count(*) from books").fetchone()      # checkpoints the copied log into the copy
+    c.close()
+    c = sqlite3.connect(f"file:{tmp / 'metadata.db'}?mode=ro&immutable=1", uri=True)
+    return c, tmp
+
+
+def _calibre_author(names: str) -> str:
+    """Calibre stores 'Last| First' and joins several authors with ' & '."""
+    out = []
+    for a in (names or "").split(" & "):
+        a = a.strip()
+        if "|" in a:
+            last, first = [x.strip() for x in a.split("|", 1)]
+            a = f"{first} {last}".strip()
+        if a:
+            out.append(a)
+    return " & ".join(out)
+
+
+def _read_calibre() -> list[dict]:
+    c, tmp = _calibre_connect()
+    try:
+        c.row_factory = sqlite3.Row
+        rows = c.execute("""
+            select b.id, b.title, b.path, b.has_cover, b.timestamp, b.pubdate, b.series_index,
+                   (select group_concat(a.name, ' & ') from books_authors_link l join authors a on a.id=l.author
+                      where l.book=b.id) as authors,
+                   (select group_concat(s.name) from books_series_link l join series s on s.id=l.series
+                      where l.book=b.id) as series,
+                   (select text from comments m where m.book=b.id) as description
+            from books b order by b.id""").fetchall()
+        files: dict = {}
+        for d in c.execute("select book, format, name from data"):
+            files.setdefault(d["book"], {})[d["format"].upper()] = d["name"]
+        ids: dict = {}
+        for i in c.execute("select book, type, val from identifiers"):
+            ids.setdefault(i["book"], {})[(i["type"] or "").lower()] = i["val"]
+    finally:
+        c.close()
+        if tmp:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+    out = []
+    root = CALIBRE_DIR.resolve()
+    for r in rows:
+        folder = (CALIBRE_DIR / (r["path"] or "")).resolve()
+        try:
+            folder.relative_to(root)
+        except ValueError:
+            continue
+        avail = {}
+        for fmt, name in (files.get(r["id"]) or {}).items():
+            p = folder / f"{name}.{fmt.lower()}"
+            if p.is_file():
+                avail[fmt] = p
+        if not avail:
+            continue                                   # no readable file (still being imported, or removed)
+        ident = ids.get(r["id"]) or {}
+        isbn = _isbn10(ident.get("isbn", ""))
+        asin = ident.get("amazon", "") or ""
+        if not asin and _re.fullmatch(r"B[0-9A-Z]{9}", ident.get("mobi-asin", "") or ""):
+            asin = ident["mobi-asin"]
+        cover = folder / "cover.jpg"
+        pub = (r["pubdate"] or "")[:4]
+        author = _calibre_author(r["authors"] or "")
+        if author.lower() == "unknown":
+            author = ""
+        out.append({
+            "cid": r["id"], "title": r["title"] or "", "author": author,
+            "added": (r["timestamp"] or "").replace(" ", "T"), "year": pub if pub and pub != "0101" else "",
+            "series": (f"{r['series']} #{r['series_index']:g}" if r["series"] else ""),
+            "description": _strip_html(r["description"] or ""), "isbn": isbn, "asin": asin,
+            "files": avail, "cover": cover if r["has_cover"] and cover.is_file() else None,
+        })
+    return out
+
+
+def calibre_books() -> list[dict]:
+    """All books in the Calibre library, cached until metadata.db (or its log) changes.
+    The files are only stat'ed at most every 5 seconds."""
+    if not (CALIBRE_DIR / "metadata.db").is_file():
+        return []
+    now = time.time()
+    if _calibre["sig"] is not None and now - _calibre["checked"] < 5:
+        return _calibre["books"]
+    with _calibre_lock:
+        sig = _calibre_sig()
+        _calibre["checked"] = now
+        if sig == _calibre["sig"]:
+            return _calibre["books"]
+        try:
+            books = _read_calibre()
+        except (sqlite3.Error, OSError) as e:
+            print("[readhaus] couldn't read the Calibre library:", e, flush=True)
+            return _calibre["books"]
+        _calibre.update(sig=sig, books=books)
+        return books
+
+
+def calibre_book(bid: int) -> dict:
+    cid = -int(bid) - CALIBRE_ID_BASE
+    for b in calibre_books():
+        if b["cid"] == cid:
+            return b
+    raise HTTPException(404, "That book isn't in the Calibre library any more.")
+
+
+def calibre_file(b: dict) -> Path:
+    for fmt in CALIBRE_FORMATS:
+        if fmt in b["files"]:
+            return b["files"][fmt]
+    raise HTTPException(404, "There's no e-book file for this book.")
+
+
+# ---- matching books across the two libraries
+def _match_title(t: str) -> str:
+    t = (t or "").lower().replace("\u2019", "'")
+    t = _re.sub(r"\(\d[\d-]{8,16}[\dx]\)", " ", t)                 # ISBNs written into the title
+    t = _re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", t)                   # series notes and the like
+    t = t.split(":")[0]
+    t = _re.sub(r"^.*?\b\d{1,2}\s*-\s*", "", t) if _re.match(r"^[a-z][a-z.' ]*\s\d{1,2}\s*-\s*", t) else t
+    t = _re.sub(r"\b(hardcover|paperback|kindle edition|a novel|novellas?)\b", " ", t)
+    t = " ".join(_re.sub(r"[^a-z0-9 ]+", " ", t.replace("'", "")).split())
+    return _re.sub(r"^(the|a|an)\s+", "", t)
+
+
+def _match_surnames(a: str) -> set:
+    a = (a or "").replace("|", ",")
+    names = set()
+    for person in _re.split(r"\s+&\s+|\s+and\s+|;", a):
+        person = person.strip()
+        if "," in person:                                   # "Grisham, John"
+            person = person.split(",", 1)[0]
+            words = _re.sub(r"[^a-z ]+", " ", person.lower()).split()
+            if words:
+                names.add(words[-1])
+            continue
+        words = _re.sub(r"[^a-z ]+", " ", person.lower()).split()
+        words = [w for w in words if w not in ("jr", "sr", "ii", "iii")]
+        if words:
+            names.add(words[-1])
+    return names
+
+
+def _same_book(t1: str, a1: str, t2: str, a2: str) -> bool:
+    if not t1 or t1 != t2:
+        return False
+    s1, s2 = _match_surnames(a1), _match_surnames(a2)
+    return not s1 or not s2 or bool(s1 & s2)
+
+
+def _bindery_isbns(b: dict) -> set:
+    found = set()
+    for k in ("isbn", "isbn13", "isbn10"):
+        if b.get(k):
+            found.add(_isbn10(str(b[k])))
+    for k in ("isbns", "isbnList"):
+        for v in b.get(k) or []:
+            found.add(_isbn10(str(v)))
+    found.discard("")
+    return found
+
+
+def calibre_slim(b: dict) -> dict:
+    f = calibre_file(b)
+    rid = -(CALIBRE_ID_BASE + b["cid"])
+    return {"id": rid, "foreignId": f"calibre:{b['cid']}", "genres": [], "title": b["title"], "sortTitle": b["title"],
+            "year": b["year"], "image": f"/api/calibre/{b['cid']}/cover" if b["cover"] else "",
+            "author": b["author"], "authorSort": b["author"], "authorId": None, "state": "ready", "progress": 0,
+            "rating": None, "ratings": 0, "added": b["added"], "format": f.suffix.lstrip(".").upper(),
+            "asin": b["asin"], "source": "calibre"}
+
+
+def merge_calibre(mine: list[dict], bindery_all: list[dict]) -> list[dict]:
+    """Add Calibre books that aren't already in the Bindery library (by ISBN, else title + author),
+    and only one copy of each Calibre duplicate."""
+    cal = calibre_books()
+    if not cal:
+        return mine
+    # Only books Bindery actually has as files count: a Bindery entry that's still "wanted"
+    # shouldn't hide a copy that is readable in Calibre.
+    shown = {m.get("id") for m in mine}
+    known_isbn, known = set(), []
+    for b in bindery_all:
+        if b.get("id") in shown:
+            known_isbn |= _bindery_isbns(b)
+    for m in mine:
+        known.append((_match_title(m.get("title", "")), m.get("author", "")))
+    extra, seen = [], []
+    for b in cal:
+        t = _match_title(b["title"])
+        if b["isbn"] and b["isbn"] in known_isbn:
+            continue
+        if any(_same_book(t, b["author"], kt, ka) for kt, ka in known):
+            continue
+        if any(_same_book(t, b["author"], st, sa) for st, sa in seen):
+            continue
+        seen.append((t, b["author"]))
+        extra.append(calibre_slim(b))
+    return mine + extra
+
+
+async def bindery_all_books(params: dict | None = None) -> dict:
+    """Every Bindery book. Bindery returns at most 500 per request, so read every page."""
+    items, offset = [], 0
+    while True:
+        d = await bx("GET", "/book", params={**(params or {}), "limit": 500, "offset": offset})
+        if isinstance(d, list):
+            return {"items": d}
+        page = (d or {}).get("items", [])
+        items.extend(page)
+        offset += len(page)
+        if not page or offset >= int((d or {}).get("total") or 0) or offset > 100000:
+            return {**(d or {}), "items": items}
+
+
 @app.get("/api/library")
 async def library(req: Request):
     current(req)
     qm = await queue_map()
-    b = await bx("GET", "/book", params={"limit": 2000})
-    items = [slim_book(x, qm) for x in (b or {}).get("items", [])]
-    mine = [x for x in items if x["state"] != "get"]
+    b = await bindery_all_books()
+    items = (b or {}).get("items", [])
+    mine = [x for x in (slim_book(x, qm) for x in items) if x["state"] != "get"]
     await enrich(mine)
-    mine.sort(key=lambda x: ({"downloading": 0, "looking": 1, "ready": 2}[x["state"]], -x["id"]))
+    try:
+        mine = await asyncio.to_thread(merge_calibre, mine, items)
+    except Exception as e:  # noqa: BLE001 - the Calibre library is optional
+        print("[readhaus] Calibre library check failed:", e, flush=True)
+    mine.sort(key=lambda x: ({"downloading": 0, "looking": 1, "ready": 2}[x["state"]], x["id"] < 0, -abs(x["id"])))
     return apple_covers(mine)
 
 
 @app.get("/api/book")
 async def book_detail(req: Request, foreignId: str = "", id: int = 0):
     current(req)
+    if is_calibre_id(id) or (not id and foreignId.startswith("calibre:")):
+        return await asyncio.to_thread(calibre_detail, id or -(CALIBRE_ID_BASE + int(foreignId[8:] or 0)))
     out = await _book_detail(foreignId, id)
     if foreignId.startswith(("apple:", "amazon:")) and not id and out.get("title"):
         m = _meta.get(foreignId) or {}
@@ -2053,7 +2331,7 @@ async def _book_detail(foreignId: str, id: int) -> dict:
         lb = await bx("GET", f"/book/{id}")
         foreignId = lb.get("foreignBookId", "")
     elif foreignId:
-        books = await bx("GET", "/book", params={"limit": 2000})
+        books = await bindery_all_books()
         lb = next((b for b in (books or {}).get("items", []) if b.get("foreignBookId") == foreignId), None)
     out = {"foreignId": foreignId, "id": (lb or {}).get("id"), "title": (lb or {}).get("title", ""),
            "author": ((lb or {}).get("author") or {}).get("authorName", ""), "authorId": (lb or {}).get("authorId"),
@@ -2337,9 +2615,36 @@ async def guard_status(req: Request):
     return {"enabled": flag("library.ebook_only"), **_guard}
 
 
+def calibre_detail(bid: int) -> dict:
+    b = calibre_book(bid)
+    sb = calibre_slim(b)
+    out = {"foreignId": sb["foreignId"], "id": sb["id"], "title": b["title"], "author": b["author"],
+           "authorId": None, "authorForeignId": "", "year": b["year"], "image": sb["image"],
+           "description": b["description"], "pages": None, "rating": None, "ratings": None,
+           "series": b["series"], "genres": [], "state": "ready", "progress": 0, "format": sb["format"],
+           "source": "calibre"}
+    apple_covers([out])
+    if not out["image"] and b["cover"]:
+        out["image"] = sb["image"]
+    return out
+
+
+@app.get("/api/calibre/{cid}/cover")
+async def calibre_cover(req: Request, cid: int):
+    current(req)
+    b = calibre_book(-(CALIBRE_ID_BASE + cid))
+    if not b["cover"]:
+        raise HTTPException(404, "No cover")
+    return FileResponse(b["cover"], media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/api/books/{bid}/download")
 async def download(req: Request, bid: int):
     current(req)
+    if is_calibre_id(bid):
+        b = calibre_book(bid)
+        p = calibre_file(b)
+        return FileResponse(p, filename=p.name, media_type=mimetypes.guess_type(p.name)[0] or "application/octet-stream")
     p = book_file(await bx("GET", f"/book/{bid}"))
     return FileResponse(p, filename=p.name, media_type=mimetypes.guess_type(p.name)[0] or "application/octet-stream")
 
@@ -2376,6 +2681,11 @@ async def kindle(req: Request, bid: int):
     u = current(req)
     if not u["kindle"]:
         raise HTTPException(400, "Add your Kindle email in Settings first")
+    if is_calibre_id(bid):
+        cb = calibre_book(bid)
+        p = calibre_file(cb)
+        await asyncio.to_thread(send_mail, u["kindle"], cb["title"] or p.stem, "Sent from Readhaus", p)
+        return {"message": f"Sent to {u['kindle']}"}
     p = book_file(await bx("GET", f"/book/{bid}"))
     await asyncio.to_thread(send_mail, u["kindle"], p.stem, "Sent from Readhaus", p)
     return {"message": f"Sent to {u['kindle']}"}
