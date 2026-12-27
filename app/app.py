@@ -2786,24 +2786,117 @@ async def kindle(req: Request, bid: int):
 
 
 _kindle_test_at: dict[int, float] = {}
-def kindle_test_attachment(sender: str, to: str, stamp: str) -> str:
-    """Plain-text document that shows up on the Kindle, with a simple text banner."""
-    bar = "=" * 44
-    return "\n".join([
-        bar, f"{BRAND_NAME.upper():^44}", f"{BRAND_TAGLINE:^44}", bar, "",
-        "Send to Kindle test", "-" * 19, "",
-        "Success! If you're reading this on your Kindle, Send to Kindle",
-        f"is connected for this {BRAND_NAME} library.", "",
-        'Books you send from Readhaus with "Send to Kindle" will arrive',
-        "on this device the same way.", "",
-        f"Sent from:    {sender}", f"Sent to:      {to}", f"Sent:         {stamp}", "",
-        bar, "",
-    ])
+KINDLE_TEST_COVER = Path(__file__).parent / "static" / "kindle-test-cover.png"
+KINDLE_TEST_TITLE = f"{BRAND_NAME} — Send to Kindle Test"
+
+
+def build_kindle_test_epub(path: Path, sender: str, to: str, stamp: str):
+    """Write a tiny, valid EPUB 3 (with EPUB 2 fallbacks) test book with the Readhaus logo cover."""
+    import uuid, zipfile
+    e = _html.escape
+    uid = f"urn:uuid:{uuid.uuid4()}"
+    modified = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    container = """<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+"""
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="en">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">{uid}</dc:identifier>
+    <dc:title>{e(KINDLE_TEST_TITLE)}</dc:title>
+    <dc:creator>{e(BRAND_NAME)}</dc:creator>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">{modified}</meta>
+    <meta name="cover" content="cover-image"/>
+  </metadata>
+  <manifest>
+    <item id="cover-image" href="cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="welcome" href="welcome.xhtml" media-type="application/xhtml+xml"/>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="cover" linear="yes"/>
+    <itemref idref="welcome"/>
+  </spine>
+</package>
+"""
+    cover = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head><title>Cover</title>
+<style type="text/css">html, body { margin: 0; padding: 0; background: #12233F; text-align: center; }
+img { max-width: 100%; max-height: 100%; }</style></head>
+<body epub:type="cover"><div><img src="cover.png" alt="Readhaus — Send to Kindle Test"/></div></body>
+</html>
+"""
+    welcome = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head><title>Send to Kindle Test</title>
+<style type="text/css">
+body {{ margin: 6% 8%; text-align: center; font-family: serif; }}
+.logo {{ width: 38%; max-width: 320px; margin: 0 auto 1.2em; }}
+.logo img {{ width: 100%; }}
+h1 {{ font-size: 1.6em; margin: 0 0 .2em; }}
+.tag {{ font-style: italic; margin: 0 0 1.6em; }}
+p {{ line-height: 1.5; text-align: left; }}
+table {{ margin: 1.4em auto 0; border-collapse: collapse; text-align: left; }}
+td {{ padding: .3em .6em; vertical-align: top; }}
+td.k {{ font-weight: bold; white-space: nowrap; }}
+</style></head>
+<body epub:type="bodymatter">
+<div class="logo"><img src="cover.png" alt="Readhaus"/></div>
+<h1>Send to Kindle is connected</h1>
+<p class="tag">{e(BRAND_TAGLINE)}</p>
+<p>Success! If you're reading this on your Kindle, Send to Kindle is connected for this {e(BRAND_NAME)} library.
+Books you send from {e(BRAND_NAME)} with "Send to Kindle" will arrive on this device the same way.</p>
+<table>
+<tr><td class="k">Sent from</td><td>{e(sender)}</td></tr>
+<tr><td class="k">Sent to</td><td>{e(to)}</td></tr>
+<tr><td class="k">Sent</td><td>{e(stamp)}</td></tr>
+</table>
+</body>
+</html>
+"""
+    nav = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head><title>Contents</title></head>
+<body>
+<nav epub:type="toc" id="toc"><h1>Contents</h1>
+<ol><li><a href="cover.xhtml">Cover</a></li><li><a href="welcome.xhtml">Send to Kindle is connected</a></li></ol>
+</nav>
+</body>
+</html>
+"""
+    ncx = f"""<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="{uid}"/></head>
+  <docTitle><text>{e(KINDLE_TEST_TITLE)}</text></docTitle>
+  <navMap>
+    <navPoint id="np-1" playOrder="1"><navLabel><text>Cover</text></navLabel><content src="cover.xhtml"/></navPoint>
+    <navPoint id="np-2" playOrder="2"><navLabel><text>Send to Kindle is connected</text></navLabel><content src="welcome.xhtml"/></navPoint>
+  </navMap>
+</ncx>
+"""
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        for name, data in [("META-INF/container.xml", container), ("OEBPS/content.opf", opf),
+                           ("OEBPS/cover.xhtml", cover), ("OEBPS/welcome.xhtml", welcome),
+                           ("OEBPS/nav.xhtml", nav), ("OEBPS/toc.ncx", ncx)]:
+            z.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("OEBPS/cover.png", KINDLE_TEST_COVER.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 
 
 @app.post("/api/me/kindle-test")
 async def kindle_test(req: Request):
-    """Send a tiny text document to the signed-in user's Kindle, using the server-wide SMTP settings."""
+    """Send a tiny EPUB test book with the Readhaus logo cover to the signed-in user's Kindle, using the server-wide SMTP settings."""
     u = current(req)
     try:
         body = await req.json()
@@ -2822,11 +2915,11 @@ async def kindle_test(req: Request):
         raise HTTPException(429, f"Please wait {int(30 - (now - last)) + 1} seconds before sending another test.")
     _kindle_test_at[u["id"]] = now
     with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "Readhaus-Kindle-Test.txt"
+        f = Path(d) / "Readhaus-Kindle-Test.epub"
         sender, stamp = smtp_sender() or "(not set)", mail_timestamp()
-        f.write_text(kindle_test_attachment(sender, to, stamp), encoding="utf-8")
+        build_kindle_test_epub(f, sender, to, stamp)
         paras = ["This is a Send to Kindle test from your Readhaus library.",
-                 "The attached <strong>Readhaus-Kindle-Test.txt</strong> should appear on your Kindle in a few minutes. "
+                 "The attached test book <strong>Readhaus — Send to Kindle Test</strong> (Readhaus-Kindle-Test.epub) should appear on your Kindle in a few minutes, with the Readhaus logo as its cover. "
                  "If it does, Send to Kindle is connected for this library.",
                  f"If it doesn't arrive, make sure <strong>{_html.escape(sender)}</strong> is on your Amazon "
                  "Approved Personal Document E-mail List."]
@@ -2841,7 +2934,7 @@ async def kindle_test(req: Request):
             _kindle_test_at.pop(u["id"], None)
             raise
     return {"ok": True, "to": to,
-            "message": f"Test sent to {to}. A file named Readhaus-Kindle-Test should appear on your Kindle in a few minutes. "
+            "message": f"Test sent to {to}. The test book “Readhaus — Send to Kindle Test” should appear on your Kindle in a few minutes, with the Readhaus logo cover. "
                        f"If it doesn't, make sure {get('smtp.sender') or get('smtp.user') or 'the sender address'} is on your "
                        "Amazon Approved Personal Document E-mail List."}
 
