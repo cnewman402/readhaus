@@ -6,7 +6,7 @@ download client) does the grabbing; Hardcover provides book information.
 
 Ships no content and no download sources: you connect your own.
 """
-import asyncio, base64, json, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
+import asyncio, base64, json, re, tempfile, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlencode
@@ -560,7 +560,9 @@ async def me(req: Request):
     u = current(req)
     return {"name": u["display_name"], "username": u["username"], "source": u["source"],
             "admin": bool(u["is_admin"]), "kindle": u["kindle"], "kindleReady": bool(get("smtp.host")),
-            "kindleSender": get("smtp.sender") or get("smtp.user")}
+            "kindleSender": get("smtp.sender") or get("smtp.user"),
+            # Same non-secret sender info under the names the Kindle setup guide uses. Never host/user/password.
+            "smtp_configured": bool(get("smtp.host")), "smtp_from": get("smtp.sender") or get("smtp.user")}
 
 
 @app.put("/api/me")
@@ -2657,9 +2659,9 @@ def send_mail(to: str, subject: str, body: str, attachment: Path | None = None):
     m["From"], m["To"], m["Subject"] = get("smtp.sender") or get("smtp.user"), to, subject
     m.set_content(body)
     if attachment:
-        m.add_attachment(attachment.read_bytes(), maintype="application",
-                         subtype="epub+zip" if attachment.suffix == ".epub" else "octet-stream",
-                         filename=attachment.name)
+        maintype, subtype = {".epub": ("application", "epub+zip"), ".txt": ("text", "plain")}.get(
+            attachment.suffix.lower(), ("application", "octet-stream"))
+        m.add_attachment(attachment.read_bytes(), maintype=maintype, subtype=subtype, filename=attachment.name)
     port, sec = int(get("smtp.port") or 587), get("smtp.security")
     try:
         if sec == "ssl":
@@ -2689,6 +2691,45 @@ async def kindle(req: Request, bid: int):
     p = book_file(await bx("GET", f"/book/{bid}"))
     await asyncio.to_thread(send_mail, u["kindle"], p.stem, "Sent from Readhaus", p)
     return {"message": f"Sent to {u['kindle']}"}
+
+
+_kindle_test_at: dict[int, float] = {}
+KINDLE_TEST_TEXT = ("This is a test from Readhaus.\n\n"
+                    "If this file arrived on your Kindle, Send to Kindle is set up and working.\n")
+
+
+@app.post("/api/me/kindle-test")
+async def kindle_test(req: Request):
+    """Send a tiny text document to the signed-in user's Kindle, using the server-wide SMTP settings."""
+    u = current(req)
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    to = str((body or {}).get("kindle") or u["kindle"] or "").strip()
+    if not get("smtp.host"):
+        raise HTTPException(503, "Sending to Kindle isn't set up on this server yet.")
+    if not to:
+        raise HTTPException(400, "Enter your Kindle email address first.")
+    if len(to) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", to):
+        raise HTTPException(400, "That doesn't look like an email address.")
+    now = time.monotonic()
+    last = _kindle_test_at.get(u["id"], 0)
+    if now - last < 30:
+        raise HTTPException(429, f"Please wait {int(30 - (now - last)) + 1} seconds before sending another test.")
+    _kindle_test_at[u["id"]] = now
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "Readhaus-Kindle-Test.txt"
+        f.write_text(KINDLE_TEST_TEXT, encoding="utf-8")
+        try:
+            await asyncio.to_thread(send_mail, to, "Readhaus Kindle test", "Sent from Readhaus", f)
+        except HTTPException:
+            _kindle_test_at.pop(u["id"], None)
+            raise
+    return {"ok": True, "to": to,
+            "message": f"Test sent to {to}. A file named Readhaus-Kindle-Test should appear on your Kindle in a few minutes. "
+                       f"If it doesn't, make sure {get('smtp.sender') or get('smtp.user') or 'the sender address'} is on your "
+                       "Amazon Approved Personal Document E-mail List."}
 
 
 @app.get("/img")

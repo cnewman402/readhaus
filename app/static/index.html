@@ -538,6 +538,38 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
   font-size: var(--t-sm); color: var(--ink-muted); }
 .sender-help > .icon { margin-top: 2px; }
 .sender-help .btn { grid-column: 2; justify-self: start; margin-left: calc(-1 * var(--s3)); }
+/* guided Kindle setup */
+.kindle-setup { margin: 0 0 var(--s4); padding: var(--s4); border: 1px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface)); }
+.kindle-setup h4 { display: flex; align-items: center; gap: var(--s2); font-family: var(--font-ui); font-size: 0.9375rem; font-weight: 650; margin: 0 0 var(--s3); }
+.kindle-setup h4 .icon { color: var(--accent); }
+.kindle-steps { list-style: none; counter-reset: kstep; margin: 0; padding: 0; display: grid; gap: var(--s4); }
+.kindle-steps > li { counter-increment: kstep; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px var(--s3);
+  font-size: var(--t-sm); color: var(--ink-muted); }
+.kindle-steps > li::before { content: counter(kstep); grid-row: 1 / span 4; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 650; font-size: 0.8125rem; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kindle-steps > li > * { grid-column: 2; }
+.kindle-steps strong { color: var(--ink); font-weight: 600; }
+.sender-pill { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: 2px; }
+.sender-pill code { font-family: var(--font-mono); font-size: 0.875rem; padding: 6px 12px; border-radius: 999px; min-width: 0;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.sender-pill .btn.copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.kindle-steps .amazon-link { justify-self: start; margin-top: 2px; text-decoration: none; }
+.kindle-setup-off { margin-bottom: var(--s4); background: color-mix(in srgb, var(--ink) 4%, var(--surface)); border-color: var(--line); color: var(--ink-muted); }
+.kindle-setup-off .icon { color: var(--ink-muted); }
+.kindle-setup-off strong { color: var(--ink); }
+.kindle-row { flex-wrap: wrap; }
+.kindle-row .input { flex: 1 1 220px; }
+.kindle-btns { display: flex; gap: var(--s2); flex: 0 0 auto; }
+.kindle-test-result { margin-top: var(--s3); font-size: var(--t-sm); }
+.kindle-test-result[hidden] { display: none; }
+@media (max-width: 520px) {
+  .kindle-setup { padding: var(--s3); }
+  .kindle-btns { flex: 1 1 100%; }
+  .kindle-btns .btn { flex: 1 1 0; }
+  .sender-pill code { flex: 1 1 auto; }
+}
 
 /* ---------- sign-in & first-run setup (v0.1) ---------- */
 .signin-fields { display: grid; gap: var(--s4); }
@@ -1709,10 +1741,25 @@ const SOURCE_LABEL = { local: () => `${BRAND.name} account`, emby: () => "Emby a
 const SOURCE_BADGE = { local: () => BRAND.name, emby: () => "Emby", jellyfin: () => "Jellyfin", google: () => "Google", oidc: () => "SSO", plex: () => "Plex" };
 const sourceBadge = (src) => (Object.hasOwn(SOURCE_BADGE, src) ? SOURCE_BADGE[src]() : String(src ?? ""));
 const sourceLabel = (src) => (Object.hasOwn(SOURCE_LABEL, src) ? SOURCE_LABEL[src] : SOURCE_LABEL.local)();
+const AMAZON_KINDLE_SETTINGS = "https://www.amazon.com/hz/mycd/preferences/myx";
+function kindleSetupGuide(me, sender) {
+  const ready = me.smtp_configured ?? me.kindleReady;
+  if (!ready) return `<div class="notice kindle-setup-off">${icon("info")}<span><strong>Kindle setup</strong><br>The server admin hasn't configured outgoing email yet, so books can't be sent to a Kindle for now. You can still save your Kindle address; ${me.admin
+    ? `add email settings in <button class="linkish" data-action="go-admin" data-section="email">Admin settings</button>.` : `ask whoever runs ${esc(BRAND.name)} to set up email.`}</span></div>`;
+  return `<div class="kindle-setup" aria-labelledby="kindle-setup-title"><h4 id="kindle-setup-title">${icon("kindle")}Kindle setup</h4>
+    <ol class="kindle-steps">
+      <li><div><strong>Allow ${esc(BRAND.name)} to send to your Kindle.</strong> On Amazon, add ${sender ? "this address" : "the sender address"} to your <strong>Approved Personal Document E-mail List</strong>, or Amazon will ignore the books.</div>
+        ${sender ? `<div class="sender-pill"><code>${esc(sender)}</code><button type="button" class="btn btn-quiet btn-sm" data-action="copy-sender" data-copy="${esc(sender)}" aria-label="Copy ${esc(sender)}">${icon("copy")}<span>Copy</span></button></div>`
+          : `<p class="help-text">No sender address is set yet. Ask whoever runs ${esc(BRAND.name)} which address to approve.</p>`}
+        <a class="btn btn-quiet btn-sm amazon-link" href="${AMAZON_KINDLE_SETTINGS}" target="_blank" rel="noopener noreferrer">${icon("external")}Open Amazon Kindle Settings<span class="sr-only"> (opens in a new tab)</span></a></li>
+      <li><div><strong>Add your Kindle address.</strong> On that same Amazon page, under <strong>Send-to-Kindle E-Mail Settings</strong>, copy the <span class="code">@kindle.com</span> address for your device and paste it below.</div></li>
+    </ol></div>`;
+}
 function openSettings(focusKindle = false) {
   closeMenu();
   const me = S.me, d = $("#dlg-settings");
-  const sender = me.kindleSender || "";
+  const sender = me.smtp_from || me.kindleSender || "";
+  const smtpReady = !!(me.smtp_configured ?? me.kindleReady);
   d.innerHTML = `<div class="dlg">
     <div class="dlg-head"><h2 class="display" id="set-title">Settings</h2>
       <button class="icon-btn" data-action="close-dialog" aria-label="Close settings">${icon("x")}</button></div>
@@ -1721,19 +1768,13 @@ function openSettings(focusKindle = false) {
         <div><strong>${esc(me.name)}</strong><div style="color:var(--ink-muted);font-size:var(--t-sm)">${me.admin ? "Administrator" : "Household member"} · ${esc(sourceLabel(me.source))}${me.username && me.username !== me.name ? ` · ${esc(me.username)}` : ""}</div></div></div>
         ${me.admin ? `<p style="margin-top:14px"><button class="btn btn-quiet btn-sm" data-action="go-admin" data-section="signin">${icon("shield")}Admin settings</button></p>` : ""}</section>
       <section class="set-section" aria-labelledby="set-kindle"><h3 id="set-kindle">Send to Kindle</h3>
-        <p>Books you send are emailed to this address and appear on your Kindle.</p>
-        ${me.kindleReady ? "" : `<div class="notice warn" style="margin-bottom:12px">${icon("alert")}<span>Sending to Kindle isn't set up on this server yet. You can save your address now; ${me.admin
-          ? `add email settings in <button class="linkish" data-action="go-admin" data-section="email">Admin settings</button>.` : `ask whoever runs ${esc(BRAND.name)} to add email settings.`}</span></div>`}
+        <p>Books you send are emailed to your Kindle address and appear on your Kindle.</p>
+        ${kindleSetupGuide(me, sender)}
         <form id="kindle-form" class="field" novalidate><label for="kindle">Kindle email address</label>
-          <div class="row"><input class="input" id="kindle" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="yourname_abc123@kindle.com" value="${esc(me.kindle)}">
-          <button class="btn btn-primary" type="submit" style="min-height:44px">Save</button></div></form>
-        ${sender ? `<p class="sender-help">${icon("info")}<span>Add <span class="code">${esc(sender)}</span> to Amazon's <strong style="color:var(--ink)">Approved Personal Document E-mail List</strong>, or your Kindle will ignore the books.</span>
-          <button class="btn btn-ghost btn-sm" data-action="copy" data-copy="${esc(sender)}" aria-label="Copy ${esc(sender)}">${icon("copy")}Copy</button></p>` : ""}
-        <details class="help"><summary>Where do I find this?</summary>
-          <ol class="steps"><li>On amazon.com, open <strong>Account &amp; Lists</strong>, then <strong>Content &amp; Devices</strong>.</li>
-            <li>Choose <strong>Preferences</strong>, then <strong>Personal Document Settings</strong>.</li>
-            <li>Copy the <strong>Send-to-Kindle email</strong> listed for your device.</li>
-            <li>In the same section, add ${sender ? `<span class="code">${esc(sender)}</span>` : `the household's sending address (ask whoever runs ${esc(BRAND.name)})`} to the <strong>Approved Personal Document E-mail List</strong>.</li></ol></details>
+          <div class="row kindle-row"><input class="input" id="kindle" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="yourname_abc123@kindle.com" value="${esc(me.kindle)}">
+          <div class="kindle-btns"><button class="btn btn-primary" type="submit" style="min-height:44px">Save</button>
+          <button class="btn btn-quiet" type="button" id="kindle-test" style="min-height:44px" ${smtpReady ? "" : "disabled"}>${icon("kindle")}Test Kindle</button></div></div></form>
+        <div class="kindle-test-result" id="kindle-test-result" role="status" aria-live="polite" hidden></div>
       </section>
       <section class="set-section" aria-labelledby="set-kobo"><h3 id="set-kobo">Reading on a Kobo</h3>${koboSteps()}</section>
       ${me.source === "local" ? `<section class="set-section" aria-labelledby="set-pw"><h3 id="set-pw">Change password</h3>
@@ -1749,12 +1790,35 @@ function openSettings(focusKindle = false) {
     </div></div>`;
   openDialog(d);
   (focusKindle ? $("#kindle") : $("[data-action=close-dialog]", d)).focus();
+  const kInput = $("#kindle"), kTest = $("#kindle-test"), kResult = $("#kindle-test-result");
+  const validKindle = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  const syncTest = () => { kTest.disabled = !smtpReady || !kInput.value.trim(); };
+  syncTest();
+  kInput.addEventListener("input", () => { syncTest(); kResult.hidden = true; });
+  const showKindleResult = (ok, msg) => {
+    kResult.hidden = false;
+    kResult.className = `kindle-test-result notice ${ok ? "ok" : "err"}`;
+    kResult.innerHTML = icon(ok ? "check" : "alert") + `<span>${esc(msg)}</span>`;
+  };
   $("#kindle-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const v = $("#kindle").value.trim();
-    if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast("That doesn't look like an email address.", "err"); $("#kindle").focus(); return; }
-    try { const r = await api("PUT", "/api/me", { kindle: v }); S.me.kindle = r.kindle ?? v; toast(v ? "Kindle address saved." : "Kindle address removed."); if (DETAIL.key) renderDetailActions(); }
+    const v = kInput.value.trim();
+    if (v && !validKindle(v)) { toast("That doesn't look like an email address.", "err"); kInput.focus(); return; }
+    try { const r = await api("PUT", "/api/me", { kindle: v }); S.me.kindle = r.kindle ?? v; toast(v ? "Kindle address saved." : "Kindle address removed."); syncTest(); if (DETAIL.key) renderDetailActions(); }
     catch (err) { if (err.status !== 401) toast(err.message, "err"); }
+  });
+  kTest.addEventListener("click", async () => {
+    const v = kInput.value.trim();
+    if (!v) { showKindleResult(false, "Enter your Kindle email address first."); kInput.focus(); return; }
+    if (!validKindle(v)) { showKindleResult(false, "That doesn't look like an email address."); kInput.focus(); return; }
+    kTest.disabled = true; kTest.setAttribute("aria-busy", "true");
+    kResult.hidden = false; kResult.className = "kindle-test-result notice"; kResult.innerHTML = icon("clock") + `<span>Sending a test to ${esc(v)}…</span>`;
+    try {
+      if (v !== (S.me.kindle || "")) { const sv = await api("PUT", "/api/me", { kindle: v }); S.me.kindle = sv.kindle ?? v; if (DETAIL.key) renderDetailActions(); }
+      const r = await api("POST", "/api/me/kindle-test", { kindle: v });
+      showKindleResult(true, r.message || `Test sent to ${v}.`);
+    } catch (err) { if (err.status !== 401) showKindleResult(false, err.message); }
+    finally { kTest.removeAttribute("aria-busy"); syncTest(); }
   });
   const pw = $("#pw-form");
   if (pw) pw.addEventListener("submit", async (e) => {
@@ -2329,6 +2393,15 @@ document.addEventListener("click", (e) => {
     case "lib-clear": libClear(); break;
     case "go-admin": closeDialog(t.closest("dialog")); go("#/admin/" + t.dataset.section); break;
     case "copy": copyText(t.dataset.copy); break;
+    case "copy-sender": {
+      const label = t.querySelector("span");
+      copyText(t.dataset.copy).then(() => {
+        if (!label) return;
+        label.textContent = "Copied!"; t.classList.add("copied");
+        clearTimeout(t._copiedTimer);
+        t._copiedTimer = setTimeout(() => { label.textContent = "Copy"; t.classList.remove("copied"); }, 2000);
+      });
+      break; }
     case "adm-toggle": admToggle(t); break;
     case "adm-test": admTest(t); break;
     case "adm-user-admin": admUserAdmin(t); break;
