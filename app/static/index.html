@@ -167,8 +167,6 @@ main { display: block; max-width: var(--page); margin: 0 auto; padding: var(--s5
 .page-title { font-size: var(--t-2xl); line-height: 1.1; }
 .page-sub { color: var(--ink-muted); margin-top: var(--s2); max-width: 60ch; }
 .section { margin-top: var(--s7); }
-.chart-pair { display: grid; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1100px) { .chart-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); } }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); }
 .section-title { font-size: var(--t-xl); line-height: 1.2; }
 .section-title small { font-family: var(--font-ui); font-size: var(--t-sm); color: var(--ink-muted); font-weight: 500;
@@ -1207,10 +1205,9 @@ async function viewDiscover() {
       <div class="people" id="shelf-au">${d.authors.map((a) => personButton(a)).join("")}</div></section>` : "";
     const parts = [];
     for (let i = 0; i < sections.length; i++) {
-      const s = sections[i], n = sections[i + 1];
-      // Apple Top 10 and the Amazon Kindle Top 10 sit beside each other on wide screens
-      if (s.top10 && n && n.amazonChart) { parts.push(`<div class="chart-pair">${shelf(s, i)}${shelf(n, i + 1)}</div>`); i++; }
-      else parts.push(shelf(s, i));
+      const s = sections[i];
+      // Each shelf, including the Amazon Kindle Top 10, is full width; shelves stack vertically
+      parts.push(shelf(s, i));
     }
     parts.splice(Math.min(2, parts.length), 0, authors);
     main().innerHTML = hero + (sections.length ? parts.join("") : `<div class="section">${emptyState("Nothing to show yet", "Discover lists couldn't be built right now. Try searching for a title or author above.")}</div>`);
