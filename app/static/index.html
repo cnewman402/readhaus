@@ -1083,7 +1083,11 @@ function route(opts = {}) {
   (views[r.name] || viewDiscover)();
   if (opts.focus) main().focus({ preventScroll: true });
 }
-window.addEventListener("hashchange", () => route({ focus: true }));
+window.addEventListener("hashchange", () => {
+  // Live search updates the hash while the user is typing: keep focus (and scroll) in the search box.
+  const typingSearch = document.activeElement === $("#q") && parseHash().name === "search";
+  route(typingSearch ? { keepScroll: true } : { focus: true });
+});
 const go = (h) => { if (location.hash === h) route({ focus: true }); else location.hash = h; };
 
 /* ---------- Discover ---------- */
@@ -1236,7 +1240,10 @@ window.addEventListener("resize", updateScrollButtons);
 /* ---------- Search ---------- */
 async function viewSearch(q) {
   const token = S.token;
-  $("#q").value = q;
+  // The URL holds the trimmed query. If the box already holds the same query apart from
+  // leading/trailing spaces (e.g. "harry " before typing "potter"), leave it and the caret alone.
+  const qi = $("#q");
+  if (qi.value !== q && qi.value.trim() !== q.trim()) qi.value = q;
   if (!q.trim()) { main().innerHTML = emptyState("Search the catalog", "Type a title or an author's name in the search box."); return; }
   main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Results for “${esc(q)}”</h1></div></div><div class="grid">${skCards(12)}</div>`;
   try {
