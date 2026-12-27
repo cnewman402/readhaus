@@ -729,6 +729,34 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
     transition-duration: .001ms !important; scroll-behavior: auto !important; }
   .sk::after { display: none; }
 }
+/* ---------- book sources (admin + search) ---------- */
+.src-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
+.src-card-head .toggle-row { flex: 1; min-width: 0; }
+.src-site { font-size: var(--t-xs); }
+.src-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.src-actions .spacer { flex: 1; }
+.src-empty { padding: var(--s4); border: 1px dashed var(--line); border-radius: 12px; color: var(--ink-muted); font-size: var(--t-sm); }
+.src-off { opacity: .72; }
+.src-info { display: flex; gap: var(--s3); align-items: flex-start; }
+.bsrc { margin-top: var(--s7); }
+.bsrc-list { display: grid; gap: var(--s2); }
+.bsrc-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s4); align-items: center; padding: var(--s3);
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.bsrc-cover { position: relative; width: 48px; height: 70px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); }
+.bsrc-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bsrc-title { font-weight: 650; line-height: 1.3; }
+.bsrc-sub { font-size: var(--t-sm); color: var(--ink-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; }
+.bsrc-pill { display: inline-flex; align-items: center; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bsrc-fmt { display: inline-flex; font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-muted); }
+.bsrc-acts { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }
+.bsrc-group + .bsrc-group { margin-top: var(--s5); }
+.bsrc-group h3 { font-size: 0.95rem; font-family: var(--font-ui); font-weight: 650; margin-bottom: var(--s2); }
+@media (max-width: 640px) {
+  .bsrc-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .bsrc-cover { width: 40px; height: 58px; }
+  .bsrc-acts { grid-column: 1 / -1; justify-content: flex-start; }
+}
 </style>
 </head>
 <body>
@@ -1250,6 +1278,7 @@ async function viewSearch(q) {
     if (!books.length && !authors.length) {
       main().innerHTML = `<div class="page-head"><h1 class="page-title display">Results for “${esc(q)}”</h1></div>`
         + emptyState("No matches", "Try fewer words, or just the author's last name.");
+      loadSourceResults(q, token);
       return;
     }
     main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Results for “${esc(q)}”</h1>
@@ -1257,6 +1286,7 @@ async function viewSearch(q) {
       ${authors.length ? `<section aria-labelledby="sr-au"><h2 class="section-title display" id="sr-au" style="margin-bottom:16px">Authors</h2><div class="people">${authors.map(personButton).join("")}</div></section>` : ""}
       ${books.length ? `<section class="${authors.length ? "section" : ""}" aria-labelledby="sr-bk"><h2 class="section-title display" id="sr-bk" style="margin-bottom:16px">Books</h2><div class="grid">${books.map(card).join("")}</div></section>` : ""}`;
     startLive();
+    loadSourceResults(q, token);
   } catch (e) { if (token === S.token && e.status !== 401) main().innerHTML = errorState(e); }
 }
 let searchDebounce;
@@ -1857,7 +1887,7 @@ function openKobo(k) {
 
 /* ---------- admin settings ---------- */
 const ADM_SECTIONS = [["signin", "Sign-in", "key"], ["bookinfo", "Book info", "book"], ["downloads", "Downloads", "down"],
-  ["email", "Email", "mail"], ["users", "Users", "users"], ["about", "About", "info"]];
+  ["sources", "Book sources", "book"], ["email", "Email", "mail"], ["users", "Users", "users"], ["about", "About", "info"]];
 const AREA = { bindery: ["downloads", "Bindery"], hardcover: ["bookinfo", "Hardcover"], smtp: ["email", "Email"],
   emby: ["signin", "Emby"], google: ["signin", "Google"], jellyfin: ["signin", "Jellyfin"], oidc: ["signin", "Single sign-on"],
   plex: ["signin", "Plex"], openlibrary: ["bookinfo", "Open Library"], metadata: ["bookinfo", "Book info"],
@@ -1929,6 +1959,7 @@ const saveBar = (note = "") => `<div class="panel-actions"><button class="btn bt
   <span class="help-text">${note || "Test buttons save this page first, then test."}</span></div>`;
 
 const ADM_RENDER = {
+  sources() { return sourcesPanel(); },
   signin() {
     const v = S.adm.settings, B = esc(BRAND.name);
     const uriField = (id, label, val, help, copy) => `<div class="field full"><label for="${id}">${label}</label>
@@ -2175,6 +2206,7 @@ function renderAdminPanel() {
   if (add) add.addEventListener("submit", admAddUser);
   if (sec === "downloads") loadBinderyOptions();
   if (sec === "users" && !S.adm.users) loadUsers();
+  if (sec === "sources" && !SRC.data) loadSources();
 }
 async function viewAdmin(section) {
   const token = S.token;
@@ -2357,8 +2389,291 @@ function askDialog({ title, text, inputLabel, confirm, danger }) {
   });
 }
 
+/* ---------- Admin: Book sources ---------- */
+const SRC = { data: null, err: "", results: {} };
+const srcSwitch = (attr, on, label) => `<button type="button" class="switch" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(label)}" ${attr}></button>`;
+function srcField(id, label, value, o = {}) {
+  return `<div class="field${o.full ? " full" : ""}"><label for="${id}">${label}</label>
+    <input class="input" id="${id}" ${o.attr} type="${o.type || "text"}" value="${esc(value ?? "")}" placeholder="${esc(o.placeholder || "")}"
+      autocomplete="off" spellcheck="false" autocapitalize="none"${o.help ? ` aria-describedby="${id}-h"` : ""}>
+    ${o.help ? `<p class="help-text" id="${id}-h">${o.help}</p>` : ""}</div>`;
+}
+function srcSecret(id, label, attr, saved, help = "") {
+  return `<div class="field"><label for="${id}">${label}${saved ? ` <span class="src emby" style="margin-left:6px">Saved</span>` : ""}</label>
+    <input class="input" id="${id}" ${attr} type="password" value="" placeholder="${saved ? "Saved — leave blank to keep" : "Optional"}" autocomplete="new-password" spellcheck="false">
+    ${saved ? `<label class="help-text" style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" data-clear-for="${id}"> Remove the saved ${label.toLowerCase()}</label>` : ""}
+    ${help ? `<p class="help-text">${help}</p>` : ""}</div>`;
+}
+function srcResult(key) {
+  const r = SRC.results[key];
+  return r ? `${icon(r.ok ? "check" : "alert")}<span>${esc(r.msg)}</span>` : "";
+}
+const srcResultClass = (key) => (SRC.results[key] ? (SRC.results[key].ok ? " ok" : " fail") : "");
+
+function sourcesPanel() {
+  const d = SRC.data;
+  if (!d) return `${panelHead("Book sources", "")}${SRC.err ? `<div class="notice err">${icon("alert")}<span>${esc(SRC.err)}</span></div>` : `<div class="sk" style="height:160px"></div>`}`;
+  const presets = (d.presets || []).map((p) => {
+    const se = p.id === "standard_ebooks", key = "preset:" + p.id;
+    return `<div class="pcard" role="group" aria-labelledby="ps-${esc(p.id)}-l" data-preset="${esc(p.id)}">
+      <div class="src-card-head"><div class="toggle-row"><div id="ps-${esc(p.id)}-l"><strong>${esc(p.name)}</strong><small>${esc(p.desc)}</small>
+        <small class="src-site"><a href="${esc(p.site)}" target="_blank" rel="noopener noreferrer">${esc(p.site.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a></small></div></div>
+        ${srcSwitch(`data-src-toggle="preset" data-id="${esc(p.id)}"`, p.enabled, `Enable ${p.name}`)}</div>
+      ${se ? `<div class="fgrid">${srcField("ps-se-user", "Patrons Circle email address", p.username, { type: "email", attr: `data-preset-field="username"`, placeholder: "you@example.com",
+          help: "Standard Ebooks asks for your Patrons Circle email address as the username. The password can stay empty." })}
+        ${srcSecret("ps-se-pass", "Password", `data-preset-field="password"`, p.has_password, "Leave empty unless Standard Ebooks gave you a password.")}</div>` : ""}
+      <div class="test-row"><button type="button" class="btn btn-quiet btn-sm" data-src-test="preset" data-id="${esc(p.id)}">${icon("refresh")}Test ${esc(p.name)}</button>
+        <span class="test-result${srcResultClass(key)}" id="srct-preset-${esc(p.id)}" role="status">${srcResult(key)}</span></div>
+    </div>`;
+  }).join("");
+  const feeds = (d.opds_feeds || []).map((f, i) => `<div class="pcard${f.enabled ? "" : " src-off"}" data-opds="${i}">
+      <div class="src-card-head"><div class="toggle-row"><div><strong>${esc(f.name || "OPDS feed")}</strong><small>${esc(f.url)}</small></div></div>
+        ${srcSwitch(`data-src-toggle="opds" data-i="${i}"`, f.enabled, `Enable ${f.name || "this OPDS feed"}`)}</div>
+      <div class="fgrid">
+        ${srcField(`opds-${i}-name`, "Name", f.name, { attr: `data-opds-field="name"` })}
+        ${srcField(`opds-${i}-url`, "Feed URL", f.url, { attr: `data-opds-field="url"`, type: "url", placeholder: "https://library.example.com/opds" })}
+        ${srcField(`opds-${i}-search`, "Search URL (optional)", f.search_url, { full: true, attr: `data-opds-field="search_url"`, placeholder: "https://library.example.com/opds/search?q={query}",
+          help: "Only needed if the catalog doesn't advertise its search. Use {query} where the search words go." })}
+        ${srcField(`opds-${i}-user`, "Username (optional)", f.username, { attr: `data-opds-field="username"` })}
+        ${srcSecret(`opds-${i}-pass`, "Password", `data-opds-field="password"`, f.has_password)}
+        ${srcSecret(`opds-${i}-token`, "Bearer token", `data-opds-field="token"`, f.has_token, "Used instead of a username and password when filled in.")}
+      </div>
+      <div class="src-actions"><button type="button" class="btn btn-quiet btn-sm" data-src-test="opds" data-i="${i}">${icon("refresh")}Test</button>
+        <span class="test-result${srcResultClass("opds:" + i)}" id="srct-opds-${i}" role="status">${srcResult("opds:" + i)}</span>
+        <span class="spacer"></span><button type="button" class="btn btn-danger btn-sm" data-src-remove="opds" data-i="${i}">${icon("trash")}Remove</button></div>
+    </div>`).join("");
+  const provs = (d.custom_providers || []).map((p, i) => `<div class="pcard${p.enabled ? "" : " src-off"}" data-prov="${i}">
+      <div class="src-card-head"><div class="toggle-row"><div><strong>${esc(p.name || "Custom provider")}</strong><small>${esc(p.url)}</small></div></div>
+        ${srcSwitch(`data-src-toggle="prov" data-i="${i}"`, p.enabled, `Enable ${p.name || "this provider"}`)}</div>
+      <div class="fgrid">
+        ${srcField(`prov-${i}-name`, "Name", p.name, { attr: `data-prov-field="name"` })}
+        ${srcField(`prov-${i}-url`, "Base URL", p.url, { attr: `data-prov-field="url"`, type: "url", placeholder: "https://provider.example.com" })}
+        ${srcField(`prov-${i}-search`, "Search path (optional)", p.search_path, { full: true, attr: `data-prov-field="search_path"`, placeholder: "/search?q={query}",
+          help: "Added to the base URL. Put {query} where the search words go. Leave blank to use ?q=… on the base URL." })}
+        ${srcField(`prov-${i}-hdr`, "Auth header (optional)", p.auth_header, { attr: `data-prov-field="auth_header"`, placeholder: "Authorization", help: "Defaults to Authorization (sent as a Bearer token)." })}
+        ${srcSecret(`prov-${i}-key`, "API key", `data-prov-field="api_key"`, p.has_api_key)}
+        ${srcField(`prov-${i}-notes`, "Notes (optional)", p.notes, { full: true, attr: `data-prov-field="notes"` })}
+      </div>
+      <div class="src-actions"><button type="button" class="btn btn-quiet btn-sm" data-src-test="prov" data-i="${i}">${icon("refresh")}Test</button>
+        <span class="test-result${srcResultClass("prov:" + i)}" id="srct-prov-${i}" role="status">${srcResult("prov:" + i)}</span>
+        <span class="spacer"></span><button type="button" class="btn btn-danger btn-sm" data-src-remove="prov" data-i="${i}">${icon("trash")}Remove</button></div>
+    </div>`).join("");
+  const ing = d.ingest || {};
+  return `${panelHead("Book sources", "Optional extra places readers can find books. Anything you turn on shows up in a “From your book sources” section on the Search page. Your normal search, Discover, Bindery and Send to Kindle stay the same.")}
+    <div class="fgroup"><h3>Legal &amp; open-access sources</h3><p>Free, legal catalogs. All are off until you turn them on.</p>
+      <div class="pcards" style="display:grid">${presets}
+        <div class="pcard" role="group" aria-labelledby="ps-libby-l"><div class="src-info">${icon("info")}<div id="ps-libby-l"><strong>Libby (OverDrive)</strong>
+          <p class="help-text" style="margin-top:4px">Uses your local public library card in the Libby app. Libby has no open server API, so Readhaus can't search or import from it — borrow and read library books in Libby directly.</p>
+          <p class="src-site" style="margin-top:4px"><a href="https://libbyapp.com/" target="_blank" rel="noopener noreferrer">libbyapp.com</a></p></div></div></div>
+      </div></div>
+    <div class="fgroup"><h3>OPDS catalog feeds</h3><p>Add any OPDS 1.2 or OPDS 2.0 catalog, such as a Calibre-Web, Kavita or Komga feed. Readers can search it and download or import books that offer an EPUB.</p>
+      <div class="pcards" style="display:grid">${feeds || `<div class="src-empty">No OPDS feeds added yet.</div>`}</div>
+      <div><button type="button" class="btn btn-quiet" data-src-add="opds">${icon("plus")}Add OPDS feed</button></div></div>
+    <div class="fgroup"><h3>Custom provider endpoints</h3><p>Connect any compatible external book search or fulfillment service. If its search returns JSON (a list of books with a title and an optional EPUB or download link) or an OPDS feed, results appear in search; if it returns a web page, readers get a link to open that search.</p>
+      <div class="pcards" style="display:grid">${provs || `<div class="src-empty">No custom providers added yet.</div>`}</div>
+      <div><button type="button" class="btn btn-quiet" data-src-add="prov">${icon("plus")}Add custom provider</button></div></div>
+    <div class="fgroup"><h3>Import folder</h3><p>Where “Import to library” saves books. Point it at the folder Calibre-Web watches for new books, as mounted inside the Readhaus container (it must be writable).</p>
+      <div class="fgrid">${srcField("src-ingest", "Import folder", d.ingest_dir || "", { full: true, attr: `data-src-ingest`, placeholder: d.ingest_env || "/cwa-ingest",
+        help: d.ingest_env && !d.ingest_dir ? `Currently using INGEST_DIR from the environment: ${esc(d.ingest_env)}` : "" })}</div>
+      <div class="notice${ing.configured && !ing.writable ? " warn" : ""}">${icon(ing.configured && ing.writable ? "check" : "info")}<span>${esc(ing.message || "")}${ing.path ? ` <code>${esc(ing.path)}</code>` : ""}</span></div></div>
+    <div class="panel-actions"><button class="btn btn-primary" type="button" data-src-save>Save book sources</button>
+      <span class="help-text">Test buttons use what you've typed, without saving.</span></div>`;
+}
+
+async function loadSources() {
+  try { SRC.data = await api("GET", "/api/admin/sources"); SRC.err = ""; }
+  catch (e) { if (e.status === 401) return; SRC.err = e.message; }
+  if (S.adm.section === "sources") renderAdminPanel();
+}
+
+function collectSources() {
+  const panel = $("#adm-panel"), d = SRC.data;
+  const clearFor = (id) => !!panel.querySelector(`[data-clear-for="${id}"]`)?.checked;
+  const presets = $$("[data-preset]", panel).map((card) => {
+    const id = card.dataset.preset;
+    const o = { id, enabled: card.querySelector("[data-src-toggle]").getAttribute("aria-checked") === "true" };
+    if (id === "standard_ebooks") {
+      o.username = card.querySelector('[data-preset-field="username"]').value.trim();
+      const pw = card.querySelector('[data-preset-field="password"]').value;
+      if (pw.trim()) o.password = pw.trim();
+      if (clearFor("ps-se-pass")) o.clear_password = true;
+    }
+    return o;
+  });
+  const checkUrl = (v, label, el, required = true) => {
+    if (!v) { if (required) throw Object.assign(new Error(`${label} is required`), { field: el }); return; }
+    if (!/^https?:\/\//i.test(v)) throw Object.assign(new Error(`${label} must start with http:// or https://`), { field: el });
+  };
+  const opds_feeds = $$("[data-opds]", panel).map((card, i) => {
+    const v = (f) => card.querySelector(`[data-opds-field="${f}"]`).value.trim();
+    const o = { id: d.opds_feeds[i]?.id, name: v("name"), url: v("url"), search_url: v("search_url"), username: v("username"),
+      enabled: card.querySelector("[data-src-toggle]").getAttribute("aria-checked") === "true" };
+    checkUrl(o.url, `Feed URL for OPDS feed ${i + 1}`, card.querySelector('[data-opds-field="url"]'));
+    if (o.search_url) checkUrl(o.search_url, `Search URL for OPDS feed ${i + 1}`, card.querySelector('[data-opds-field="search_url"]'));
+    const pw = v("password"), tk = v("token");
+    if (pw) o.password = pw;
+    if (tk) o.token = tk;
+    if (clearFor(`opds-${i}-pass`)) o.clear_password = true;
+    if (clearFor(`opds-${i}-token`)) o.clear_token = true;
+    return o;
+  });
+  const custom_providers = $$("[data-prov]", panel).map((card, i) => {
+    const v = (f) => card.querySelector(`[data-prov-field="${f}"]`).value.trim();
+    const o = { id: d.custom_providers[i]?.id, name: v("name"), url: v("url"), search_path: v("search_path"), auth_header: v("auth_header"),
+      notes: v("notes"), enabled: card.querySelector("[data-src-toggle]").getAttribute("aria-checked") === "true" };
+    checkUrl(o.url, `Base URL for custom provider ${i + 1}`, card.querySelector('[data-prov-field="url"]'));
+    const k = v("api_key");
+    if (k) o.api_key = k;
+    if (clearFor(`prov-${i}-key`)) o.clear_api_key = true;
+    return o;
+  });
+  return { presets, opds_feeds, custom_providers, ingest_dir: panel.querySelector("[data-src-ingest]").value.trim() };
+}
+
+function keepTyped(body) {
+  if (!body) return;
+  SRC.data.presets = SRC.data.presets.map((p) => ({ ...p, ...(body.presets.find((x) => x.id === p.id) || {}) }));
+  SRC.data.opds_feeds = SRC.data.opds_feeds.map((f, i) => ({ ...f, ...body.opds_feeds[i] }));
+  SRC.data.custom_providers = SRC.data.custom_providers.map((f, i) => ({ ...f, ...body.custom_providers[i] }));
+  SRC.data.ingest_dir = body.ingest_dir;
+}
+
+async function saveSources() {
+  let body;
+  try { body = collectSources(); } catch (e) { toast(e.message, "err"); e.field?.focus(); return false; }
+  try {
+    SRC.data = await api("PUT", "/api/admin/sources", body);
+    S.srcStatus = null; SRC.results = {};
+    toast("Book sources saved.");
+    renderAdminPanel();
+    return true;
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); return false; }
+}
+
+async function testSource(btn) {
+  const kind = btn.dataset.srcTest, i = btn.dataset.i, id = btn.dataset.id;
+  let body;
+  try { body = collectSources(); } catch (e) { toast(e.message, "err"); e.field?.focus(); return; }
+  const key = kind === "preset" ? `preset:${id}` : `${kind}:${i}`;
+  const outId = kind === "preset" ? `srct-preset-${id}` : `srct-${kind}-${i}`;
+  const payload = kind === "preset" ? { kind: "preset", preset: id, entry: body.presets.find((p) => p.id === id) || {} }
+    : kind === "opds" ? { kind: "opds", id: body.opds_feeds[+i].id, entry: body.opds_feeds[+i] }
+    : { kind: "custom", id: body.custom_providers[+i].id, entry: body.custom_providers[+i] };
+  const out = document.getElementById(outId);
+  if (out) { out.className = "test-result busy"; out.innerHTML = `${icon("refresh", "icon spin")}<span>Testing…</span>`; }
+  btn.disabled = true;
+  try {
+    const r = await api("POST", "/api/admin/sources/test", payload);
+    SRC.results[key] = { ok: !!r.ok, msg: r.message || (r.ok ? "It works." : "That didn't work.") };
+  } catch (e) {
+    if (e.status === 401) return;
+    SRC.results[key] = { ok: false, msg: e.message };
+  } finally { btn.disabled = false; }
+  const again = document.getElementById(outId);
+  if (again) {
+    again.className = "test-result" + (SRC.results[key].ok ? " ok" : " fail");
+    again.innerHTML = `${icon(SRC.results[key].ok ? "check" : "alert")}<span>${esc(SRC.results[key].msg)}</span>`;
+  }
+}
+
+function srcToggle(btn) {
+  const on = btn.getAttribute("aria-checked") !== "true";
+  btn.setAttribute("aria-checked", String(on));
+  if (btn.dataset.srcToggle !== "preset") btn.closest(".pcard")?.classList.toggle("src-off", !on);
+}
+function typedSecrets() {
+  const m = {};
+  $$("#adm-panel input[type=password]").forEach((el) => { if (el.value) m[el.id] = el.value; });
+  return m;
+}
+function restoreSecrets(m) {
+  for (const [id, v] of Object.entries(m)) { const el = document.getElementById(id); if (el) el.value = v; }
+}
+function srcAdd(kind) {
+  let body = null;
+  try { body = collectSources(); } catch { /* keep what we can */ }
+  keepTyped(body);
+  const secrets = typedSecrets();
+  if (kind === "opds") SRC.data.opds_feeds.push({ id: "", name: "", url: "", search_url: "", username: "", enabled: true, has_password: false, has_token: false });
+  else SRC.data.custom_providers.push({ id: "", name: "", url: "", search_path: "", auth_header: "", notes: "", enabled: true, has_api_key: false });
+  SRC.results = {};
+  renderAdminPanel();
+  const cards = $$(kind === "opds" ? "[data-opds]" : "[data-prov]");
+  restoreSecrets(secrets);
+  cards[cards.length - 1]?.querySelector("input")?.focus();
+}
+async function srcRemove(kind, i) {
+  let body;
+  try { body = collectSources(); } catch (e) { toast(e.message, "err"); return; }
+  const list = kind === "opds" ? body.opds_feeds : body.custom_providers;
+  const name = list[i]?.name || (kind === "opds" ? "this OPDS feed" : "this provider");
+  if (!confirm(`Remove ${name}?`)) return;
+  list.splice(i, 1);
+  try {
+    SRC.data = await api("PUT", "/api/admin/sources", body);
+    S.srcStatus = null; SRC.results = {};
+    toast("Removed.");
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+  renderAdminPanel();
+}
+
+/* ---------- Search: from your book sources ---------- */
+async function loadSourceResults(q, token) {
+  let st = S.srcStatus;
+  try { if (!st) st = S.srcStatus = await api("GET", "/api/sources/status"); } catch { return; }
+  if (!st.enabled || token !== S.token) return;
+  const head = `<div class="section-head"><div><h2 class="section-title display" id="bsrc-h">From your book sources</h2>
+      <p class="section-sub">Extra results from the sources your admin turned on.</p></div></div>`;
+  main().insertAdjacentHTML("beforeend", `<section class="bsrc" id="bsrc" aria-labelledby="bsrc-h">${head}<div class="bsrc-list"><div class="sk" style="height:78px"></div><div class="sk" style="height:78px"></div></div></section>`);
+  let r;
+  try { r = await api("GET", "/api/sources/search?q=" + encodeURIComponent(q)); }
+  catch { if (token === S.token) $("#bsrc")?.remove(); return; }
+  if (token !== S.token || !$("#bsrc")) return;
+  const groups = (r.groups || []).filter((g) => g.items.length || g.open_url || g.error);
+  if (!r.enabled || !groups.length) { $("#bsrc").remove(); return; }
+  $("#bsrc").innerHTML = head + groups.map((g) => `<div class="bsrc-group"><h3><span class="bsrc-pill">${esc(g.name)}</span></h3>
+      ${g.error ? `<p class="help-text">${esc(g.error)}</p>` : ""}
+      ${g.open_url ? `<p><a class="btn btn-quiet btn-sm" href="${esc(safeUrl(g.open_url))}" target="_blank" rel="noopener noreferrer">${icon("external")}Open this search on ${esc(g.name)}</a></p>` : ""}
+      <div class="bsrc-list">${g.items.map((it) => sourceRow(it, g, st)).join("")}</div></div>`).join("");
+}
+function sourceRow(it, g, st) {
+  const img = safeUrl(it.image);
+  const acts = [];
+  if (it.download && st.importReady) acts.push(`<button type="button" class="btn btn-primary btn-sm" data-src-import="${esc(it.token)}">${icon("plus")}Import to library</button>`);
+  if (it.download) acts.push(`<a class="btn btn-quiet btn-sm" href="${esc(it.download)}">${icon("down")}${it.format === "EPUB" ? "Get EPUB" : "Download" + (it.format ? " " + esc(it.format) : "")}</a>`);
+  if (it.download && it.format === "EPUB" && st.kindleReady) acts.push(`<button type="button" class="btn btn-quiet btn-sm" data-src-kindle="${esc(it.token)}">${icon("kindle")}Send to Kindle</button>`);
+  const open = safeUrl(it.open_url);
+  if (open) acts.push(`<a class="btn btn-quiet btn-sm" href="${esc(open)}" target="_blank" rel="noopener noreferrer">${icon("external")}Open</a>`);
+  return `<article class="bsrc-row"><div class="bsrc-cover">${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>
+    <div><div class="bsrc-title">${esc(it.title)}</div><div class="bsrc-sub">${it.author ? `<span>${esc(it.author)}</span>` : ""}
+      <span class="bsrc-pill">${esc(g.name)}</span>${it.format ? `<span class="bsrc-fmt">${esc(it.format)}</span>` : ""}${it.note ? `<span>${esc(it.note)}</span>` : ""}</div></div>
+    <div class="bsrc-acts">${acts.join("")}</div></article>`;
+}
+async function sourceImport(btn) {
+  btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  try { const r = await api("POST", "/api/sources/import", { token: btn.dataset.srcImport }); toast(r.message || "Imported."); btn.innerHTML = `${icon("check")}Imported`; }
+  catch (e) { if (e.status !== 401) toast(e.message, "err"); btn.disabled = false; btn.removeAttribute("aria-busy"); }
+}
+async function sourceKindle(btn) {
+  btn.disabled = true;
+  try { const r = await api("POST", "/api/sources/kindle", { token: btn.dataset.srcKindle }); toast(r.message ? r.message + "." : "Sent."); }
+  catch (e) { if (e.status !== 401) toast(e.message, "err"); }
+  finally { btn.disabled = false; }
+}
+
 /* ---------- global click handling ---------- */
 document.addEventListener("click", (e) => {
+  const sb = e.target.closest("[data-src-toggle],[data-src-test],[data-src-add],[data-src-remove],[data-src-save],[data-src-import],[data-src-kindle]");
+  if (sb) {
+    if (sb.dataset.srcToggle !== undefined) srcToggle(sb);
+    else if (sb.dataset.srcTest !== undefined) testSource(sb);
+    else if (sb.dataset.srcAdd !== undefined) srcAdd(sb.dataset.srcAdd);
+    else if (sb.dataset.srcRemove !== undefined) srcRemove(sb.dataset.srcRemove, +sb.dataset.i);
+    else if (sb.dataset.srcSave !== undefined) saveSources();
+    else if (sb.dataset.srcImport !== undefined) sourceImport(sb);
+    else if (sb.dataset.srcKindle !== undefined) sourceKindle(sb);
+    return;
+  }
   const t = e.target.closest("[data-action],[data-scroll]");
   if (!$("#menu").hidden && !e.target.closest("#menu") && !(menuAnchor && menuAnchor.contains(e.target))) closeMenu();
   if (!t) return;

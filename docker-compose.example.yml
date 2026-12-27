@@ -22,6 +22,9 @@ services:
       # Optional: a Calibre / Calibre-Web (Automated) library. Its books then show up in My Books too,
       # except ones Bindery already has. Read-only: Readhaus never changes it.
       # - /path/to/calibre-library:/calibre-library:ro
+      # Optional: Calibre-Web-Automated's ingest folder, so "Import to library" (Admin settings -> Book sources)
+      # can drop books there for Calibre-Web to add. Mount it writable.
+      # - /path/to/cwa-ingest:/cwa-ingest
     ports:
       - "8090:8090"
     restart: unless-stopped

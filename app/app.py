@@ -3178,4 +3178,1255 @@ async def healthz():
     return {"ok": True}
 
 
+
+# ---------------------------------------------------------------- book sources (optional OPDS feeds & custom providers)
+# Optional extra places readers can find books: a built-in public-domain catalog (Project Gutenberg),
+# any OPDS 1.2 / 2.0 catalog the admin adds, and generic custom HTTP providers. Everything is off by
+# default, and normal search, Discover, Bindery, Calibre-Web and Send to Kindle are untouched when off.
+import xml.etree.ElementTree as _ET
+from urllib.parse import quote as _quote, urljoin as _urljoin, urlparse as _urlparse, parse_qsl as _parse_qsl, urlunparse as _urlunparse
+
+SOURCES_PD_KEY = "sources.standard_ebooks_enabled"     # built-in public-domain source on/off
+SOURCES_OPDS_KEY = "sources.opds_feeds"
+SOURCES_CUSTOM_KEY = "sources.custom_providers"
+PD_NAME = "Project Gutenberg"
+PD_FEED = "https://www.gutenberg.org/ebooks/search.opds/"
+PD_SEARCH = "https://www.gutenberg.org/ebooks/search.opds/?query={query}"
+SOURCE_TIMEOUT = 10
+SOURCE_MAX_FEED = 8 * 1024 * 1024
+SOURCE_MAX_FILE = 60 * 1024 * 1024
+SOURCE_SEARCH_BUDGET = 15
+SOURCE_UA = f"Readhaus/{VERSION} (+https://github.com/cnewman402/readhaus)"
+SOURCE_LINK_TTL = 6 * 3600
+
+
+def _sget(key: str, default: str = "") -> str:
+    with db() as c:
+        row = c.execute("select value from settings where key=?", (key,)).fetchone()
+    return row[0] if row is not None and row[0] != "" else default
+
+
+def _slist(key: str) -> list[dict]:
+    try:
+        v = json.loads(_sget(key, "[]"))
+        return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+    except ValueError:
+        return []
+
+
+def pd_enabled() -> bool:
+    return _sget(SOURCES_PD_KEY, "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _clean_url(u, label: str, required: bool = True) -> str:
+    u = str(u or "").strip()
+    if not u:
+        if required:
+            raise HTTPException(400, f"{label} is required")
+        return ""
+    p = _urlparse(u)
+    if p.scheme not in ("http", "https") or not p.netloc:
+        raise HTTPException(400, f"{label} must start with http:// or https://")
+    if len(u) > 2000:
+        raise HTTPException(400, f"{label} is too long")
+    return u
+
+
+def _as_bool(v, default=True) -> bool:
+    if v is None:
+        return default
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _new_id() -> str:
+    return secrets.token_hex(6)
+
+
+def _merge_secret(entry: dict, old: dict, field: str):
+    """Blank or missing = keep the saved secret; clear_<field>: true = remove it."""
+    if _as_bool(entry.get(f"clear_{field}"), False):
+        return ""
+    v = entry.get(field)
+    if v is None or str(v).strip() == "":
+        return old.get(field, "") or ""
+    return str(v).strip()
+
+
+def _save_sources(b: dict):
+    _save_presets(b)
+    if "ingest_dir" in b:
+        v = str(b.get("ingest_dir") or "").strip()
+        if v and not v.startswith("/"):
+            raise HTTPException(400, "The import folder must be an absolute path inside the Readhaus container, like /cwa-ingest")
+        put(SOURCES_INGEST_KEY, v)
+    if "opds_feeds" in b:
+        feeds = b["opds_feeds"]
+        if not isinstance(feeds, list) or len(feeds) > 50:
+            raise HTTPException(400, "OPDS feeds must be a list of up to 50 entries")
+        old = {f.get("id"): f for f in _slist(SOURCES_OPDS_KEY)}
+        out = []
+        for i, f in enumerate(feeds, 1):
+            if not isinstance(f, dict):
+                raise HTTPException(400, "Each OPDS feed must be an object")
+            prev = old.get(f.get("id"), {})
+            name = str(f.get("name") or "").strip()[:120]
+            url = _clean_url(f.get("url"), f"Feed URL for OPDS feed {i}")
+            if not name:
+                name = _urlparse(url).hostname or f"OPDS feed {i}"
+            out.append({
+                "id": prev.get("id") or _new_id(),
+                "name": name,
+                "url": url,
+                "search_url": _clean_url(f.get("search_url"), f"Search URL for {name}", required=False),
+                "username": str(f.get("username") or "").strip()[:200],
+                "password": _merge_secret(f, prev, "password"),
+                "token": _merge_secret(f, prev, "token"),
+                "enabled": _as_bool(f.get("enabled"), True),
+            })
+        put(SOURCES_OPDS_KEY, json.dumps(out))
+    if "custom_providers" in b:
+        provs = b["custom_providers"]
+        if not isinstance(provs, list) or len(provs) > 50:
+            raise HTTPException(400, "Custom providers must be a list of up to 50 entries")
+        old = {p.get("id"): p for p in _slist(SOURCES_CUSTOM_KEY)}
+        out = []
+        for i, p in enumerate(provs, 1):
+            if not isinstance(p, dict):
+                raise HTTPException(400, "Each custom provider must be an object")
+            prev = old.get(p.get("id"), {})
+            url = _clean_url(p.get("url"), f"URL for custom provider {i}")
+            name = str(p.get("name") or "").strip()[:120] or (_urlparse(url).hostname or f"Provider {i}")
+            sp = str(p.get("search_path") or "").strip()[:2000]
+            if sp and not (sp.startswith("/") or sp.startswith("?") or sp.startswith("http://") or sp.startswith("https://")
+                           or "{query}" in sp):
+                sp = "/" + sp
+            if sp.startswith(("http://", "https://")):
+                _clean_url(sp, f"Search path for {name}")
+            hdr = str(p.get("auth_header") or "").strip()[:100]
+            if hdr and not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_\x60|~-]+", hdr):
+                raise HTTPException(400, f"The auth header name for {name} isn't a valid HTTP header name")
+            out.append({
+                "id": prev.get("id") or _new_id(),
+                "name": name,
+                "url": url,
+                "search_path": sp,
+                "auth_header": hdr,
+                "api_key": _merge_secret(p, prev, "api_key"),
+                "enabled": _as_bool(p.get("enabled"), True),
+                "notes": str(p.get("notes") or "").strip()[:500],
+            })
+        put(SOURCES_CUSTOM_KEY, json.dumps(out))
+
+
+def _sources_public() -> dict:
+    feeds = [{k: f.get(k, "") for k in ("id", "name", "url", "search_url", "username")}
+             | {"enabled": bool(f.get("enabled", True)), "has_password": bool(f.get("password")),
+                "has_token": bool(f.get("token"))} for f in _slist(SOURCES_OPDS_KEY)]
+    provs = [{k: p.get(k, "") for k in ("id", "name", "url", "search_path", "auth_header", "notes")}
+             | {"enabled": bool(p.get("enabled", True)), "has_api_key": bool(p.get("api_key"))}
+             for p in _slist(SOURCES_CUSTOM_KEY)]
+    return {"standard_ebooks_enabled": preset_on("gutenberg"),
+            "public_domain": {"name": PD_NAME, "url": PD_FEED, "enabled": preset_on("gutenberg")},
+            "presets": _presets_public(), "ingest": ingest_status(),
+            "ingest_dir": _sget(SOURCES_INGEST_KEY, ""), "ingest_env": os.environ.get("INGEST_DIR", ""),
+            "opds_feeds": feeds, "custom_providers": provs}
+
+
+@app.get("/api/admin/sources")
+async def admin_sources(req: Request):
+    admin(req)
+    return _sources_public()
+
+
+@app.put("/api/admin/sources")
+async def admin_save_sources(req: Request):
+    admin(req)
+    b = await req.json()
+    if not isinstance(b, dict):
+        raise HTTPException(400, "Expected an object")
+    _save_sources(b)
+    return {"message": "Book sources saved"} | _sources_public()
+
+
+# ---------------- HTTP helpers
+async def _src_fetch(url: str, headers: dict | None = None, auth=None, limit: int = SOURCE_MAX_FEED):
+    """GET with a 10 s timeout and a size cap. Returns (status, content_type, bytes, final_url)."""
+    h = {"User-Agent": SOURCE_UA, "Accept": "application/atom+xml, application/opds+json, application/json;q=0.9, */*;q=0.5"}
+    h.update(headers or {})
+    async with httpx.AsyncClient(timeout=SOURCE_TIMEOUT, follow_redirects=True, headers=h, auth=auth) as c:
+        async with c.stream("GET", url) as r:
+            buf = bytearray()
+            async for chunk in r.aiter_bytes():
+                buf += chunk
+                if len(buf) > limit:
+                    raise HTTPException(502, "The response was too large")
+            return r.status_code, (r.headers.get("content-type") or "").lower(), bytes(buf), str(r.url)
+
+
+def _opds_auth(feed: dict):
+    headers, auth = {}, None
+    if feed.get("token"):
+        headers["Authorization"] = "Bearer " + feed["token"]
+    if feed.get("username") or feed.get("password"):
+        auth = httpx.BasicAuth(feed.get("username") or "", feed.get("password") or "")
+    return headers, auth
+
+
+def _prov_headers(p: dict) -> dict:
+    key, name = p.get("api_key") or "", (p.get("auth_header") or "").strip()
+    if not key:
+        return {}
+    name = name or "Authorization"
+    if name.lower() == "authorization" and " " not in key:
+        key = "Bearer " + key
+    return {name: key}
+
+
+def _http_problem(status: int, what: str = "catalog") -> str:
+    if status in (401, 403):
+        return f"The {what} refused access (HTTP {status}). Check the username, password, token or API key."
+    if status == 404:
+        return f"Nothing was found at that address (HTTP 404)."
+    return f"The {what} answered with HTTP {status}."
+
+
+def _net_problem(e: Exception) -> str:
+    if isinstance(e, httpx.TimeoutException):
+        return f"Timed out after {SOURCE_TIMEOUT} seconds."
+    if isinstance(e, HTTPException):
+        return str(e.detail)
+    if isinstance(e, httpx.InvalidURL):
+        return "That address isn't a valid URL."
+    return "Couldn't reach that address from the Readhaus server."
+
+
+# ---------------- OPDS parsing (stdlib only)
+def _ln(tag) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _txt(el) -> str:
+    return " ".join("".join(el.itertext()).split()) if el is not None else ""
+
+
+def _fill_template(tpl: str, q: str) -> str:
+    enc = _quote(q, safe="")
+    tpl = tpl.replace("{searchTerms?}", enc).replace("{searchTerms}", enc).replace("{query}", enc)
+    tpl = tpl.replace("{?query}", "?query=" + enc).replace("{&query}", "&query=" + enc)
+    return tpl
+
+
+def _has_placeholder(tpl: str) -> bool:
+    return any(p in tpl for p in ("{searchTerms", "{query}", "{?query}", "{&query}"))
+
+
+def _parse_atom(body: bytes, base: str) -> dict:
+    try:
+        root = _ET.fromstring(body)
+    except _ET.ParseError:
+        raise ValueError("not XML")
+    if _ln(root.tag) != "feed":
+        raise ValueError("not an Atom feed")
+    title, search, entries = "", "", []
+    for ch in root:
+        n = _ln(ch.tag)
+        if n == "title" and not title:
+            title = _txt(ch)
+        elif n == "link" and ch.get("rel") == "search" and not search:
+            search = _urljoin(base, ch.get("href", ""))
+            search_type = (ch.get("type") or "").lower()
+            if "opensearchdescription" in search_type:
+                search = "osd:" + search
+        elif n == "entry":
+            entries.append(_atom_entry(ch, base))
+    return {"title": title, "search": search, "entries": entries, "format": "opds1"}
+
+
+def _atom_entry(e, base: str) -> dict:
+    d = {"title": "", "author": "", "image": "", "links": [], "detail": "", "summary": ""}
+    content_text = ""
+    for ch in e:
+        n = _ln(ch.tag)
+        if n == "title":
+            d["title"] = _txt(ch)
+        elif n == "author":
+            for a in ch:
+                if _ln(a.tag) == "name" and _txt(a):
+                    d["author"] = (d["author"] + ", " if d["author"] else "") + _txt(a)
+        elif n in ("summary",) and not d["summary"]:
+            d["summary"] = _txt(ch)[:600]
+        elif n == "content":
+            content_text = _txt(ch)
+        elif n == "link":
+            rel, href, typ = ch.get("rel") or "", ch.get("href") or "", (ch.get("type") or "").lower()
+            if not href:
+                continue
+            full = href if href.startswith("data:") else _urljoin(base, href)
+            if "acquisition" in rel:
+                d["links"].append({"href": full, "type": typ, "title": ch.get("title") or ""})
+            elif "image" in rel and not href.startswith("data:"):
+                if not d["image"] or rel.endswith("/image"):
+                    d["image"] = full
+            elif (rel in ("subsection", "alternate") and "atom" in typ) or "profile=opds-catalog" in typ and rel == "subsection":
+                if not d["detail"]:
+                    d["detail"] = full
+            elif not rel and "atom" in typ and not d["detail"]:
+                d["detail"] = full
+    if not d["author"] and content_text and len(content_text) <= 120 and not re.fullmatch(r"[\d,]+ downloads?", content_text):
+        d["author"] = content_text
+    if not d["summary"] and content_text and len(content_text) > 120:
+        d["summary"] = content_text[:600]
+    return d
+
+
+def _jlist(v) -> list:
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
+
+
+def _jnames(v) -> str:
+    names = []
+    for a in _jlist(v):
+        if isinstance(a, str):
+            names.append(a)
+        elif isinstance(a, dict):
+            nm = a.get("name")
+            if isinstance(nm, dict):
+                nm = nm.get("en") or next(iter(nm.values()), "")
+            if nm:
+                names.append(str(nm))
+    return ", ".join(names[:3])
+
+
+def _jtitle(v) -> str:
+    if isinstance(v, dict):
+        v = v.get("en") or next(iter(v.values()), "")
+    return str(v or "")
+
+
+def _parse_opds2(body: bytes, base: str) -> dict:
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        raise ValueError("not JSON")
+    if not isinstance(doc, dict):
+        raise ValueError("not an OPDS 2 feed")
+    search = ""
+    for l in _jlist(doc.get("links")):
+        if isinstance(l, dict) and "search" in _jlist(l.get("rel")) and l.get("href"):
+            search = _urljoin(base, _fill_keep(l["href"]))
+            if l.get("templated") and not _has_placeholder(search):
+                pass
+            break
+    entries = []
+    for p in _jlist(doc.get("publications")):
+        if not isinstance(p, dict):
+            continue
+        m = p.get("metadata") or {}
+        d = {"title": _jtitle(m.get("title")), "author": _jnames(m.get("author")), "image": "", "links": [], "detail": "",
+             "summary": str(m.get("description") or "")[:600]}
+        for l in _jlist(p.get("links")):
+            if isinstance(l, dict) and l.get("href") and (not l.get("rel") or any("acquisition" in str(r) for r in _jlist(l.get("rel")))):
+                d["links"].append({"href": _urljoin(base, l["href"]), "type": str(l.get("type") or "").lower(),
+                                   "title": str(l.get("title") or "")})
+        for im in _jlist(p.get("images")):
+            if isinstance(im, dict) and im.get("href"):
+                d["image"] = _urljoin(base, im["href"])
+                break
+        entries.append(d)
+    for g in _jlist(doc.get("groups")):
+        if isinstance(g, dict):
+            for p in _jlist(g.get("publications")):
+                if isinstance(p, dict):
+                    sub = _parse_opds2(json.dumps({"publications": [p]}).encode(), base)
+                    entries.extend(sub["entries"])
+    if not entries:
+        for nv in _jlist(doc.get("navigation")):
+            if isinstance(nv, dict) and nv.get("href"):
+                entries.append({"title": _jtitle(nv.get("title")), "author": "", "image": "", "links": [],
+                                "detail": _urljoin(base, nv["href"]) if "json" in str(nv.get("type") or "json") or True else "",
+                                "summary": ""})
+    return {"title": _jtitle((doc.get("metadata") or {}).get("title")), "search": search, "entries": entries, "format": "opds2"}
+
+
+def _fill_keep(h: str) -> str:
+    return h
+
+
+def parse_opds(body: bytes, ctype: str, base: str) -> dict:
+    s = body.lstrip()[:1]
+    if "json" in ctype or s in (b"{", b"["):
+        return _parse_opds2(body, base)
+    return _parse_atom(body, base)
+
+
+async def _osd_template(url: str, headers: dict, auth) -> str:
+    try:
+        st, ct, body, final = await _src_fetch(url, headers, auth, limit=512 * 1024)
+        if st != 200:
+            return ""
+        root = _ET.fromstring(body)
+    except (httpx.HTTPError, HTTPException, _ET.ParseError, ValueError):
+        return ""
+    best = ""
+    for u in root.iter():
+        if _ln(u.tag) == "Url" and u.get("template"):
+            t = (u.get("type") or "").lower()
+            if not best or "atom" in t or "opds" in t:
+                best = _urljoin(url, u.get("template"))
+                if "atom" in t or "opds" in t:
+                    break
+    return best
+
+
+def _pick_epub(links: list) -> dict | None:
+    epubs = [l for l in links if "epub" in l["type"]]
+    if epubs:
+        # prefer editions with images when a catalog offers both
+        def rank(l):
+            h = (l["href"] + " " + l["title"]).lower()
+            return ("noimages" in h or "no images" in h, "epub3" in h)
+        epubs.sort(key=rank)
+        return epubs[0]
+    return None
+
+
+def _pick_other(links: list) -> dict | None:
+    for want in ("kepub", "mobipocket", "azw", "pdf"):
+        for l in links:
+            if want in l["type"]:
+                return l
+    return links[0] if links else None
+
+
+# ---------------- signed download links (the browser never sees source credentials)
+def _sign_link(payload: dict) -> str:
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
+    sig = hmac.new(_secret().encode(), raw.encode(), hashlib.sha256).hexdigest()[:32]
+    return raw + "." + sig
+
+
+def _unsign_link(tok: str) -> dict:
+    try:
+        raw, sig = tok.rsplit(".", 1)
+        good = hmac.new(_secret().encode(), raw.encode(), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, good):
+            raise ValueError
+        p = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    except Exception:
+        raise HTTPException(400, "That download link isn't valid")
+    if time.time() - float(p.get("t", 0)) > SOURCE_LINK_TTL:
+        raise HTTPException(410, "That download link has expired. Search again.")
+    return p
+
+
+def _source_for(kind: str, sid: str) -> dict | None:
+    if kind == "pd":
+        return {"id": "pd", "name": PD_NAME, "enabled": preset_on("gutenberg")} if preset_on("gutenberg") else None
+    if kind == "preset":
+        if sid not in PRESET_IDS or not preset_on(sid):
+            return None
+        return _se_feed() if sid == "standard_ebooks" else {"id": sid}
+    key = SOURCES_OPDS_KEY if kind == "opds" else SOURCES_CUSTOM_KEY
+    for s in _slist(key):
+        if s.get("id") == sid and s.get("enabled", True):
+            return s
+    return None
+
+
+def _result_item(e: dict, kind: str, sid: str) -> dict:
+    epub = _pick_epub(e["links"])
+    other = None if epub else _pick_other(e["links"])
+    link = epub or other
+    item = {"title": e["title"], "author": e["author"], "image": e["image"] if e["image"].startswith(("http://", "https://")) else "",
+            "summary": e.get("summary", ""), "format": "", "download": "", "kindle": ""}
+    if link:
+        ext = ".epub" if epub else (mimetypes.guess_extension(link["type"].split(";")[0]) or "")
+        item["format"] = "EPUB" if epub else (link["type"].split("/")[-1].split(";")[0].upper() or "File")
+        tok = _sign_link({"k": kind, "s": sid, "u": link["href"], "n": e["title"], "x": ext, "t": int(time.time())})
+        item["download"] = "/api/sources/file?t=" + _quote(tok, safe="")
+        item["token"] = tok
+    if not link and e.get("detail") and e["detail"].startswith(("http://", "https://")):
+        d = e["detail"]
+        # Project Gutenberg per-book feeds map to the book's web page; other catalogs get the feed's HTML alternate if known
+        m = re.match(r"^(https?://www\.gutenberg\.org/ebooks/\d+)\.opds$", d)
+        item["open_url"] = m.group(1) if m else ""
+    else:
+        item.setdefault("open_url", "")
+    return item
+
+
+async def _resolve_details(entries: list, headers: dict, auth, limit: int = 12) -> list:
+    """Catalogs like Project Gutenberg list search hits as links to a per-book feed: open the first few."""
+    todo = [e for e in entries if not e["links"] and e["detail"]][:limit]
+    sem = asyncio.Semaphore(4)
+
+    async def one(e):
+        async with sem:
+            try:
+                st, ct, body, final = await _src_fetch(e["detail"], headers, auth)
+                if st != 200:
+                    return
+                d = parse_opds(body, ct, final)
+                inner = [x for x in d["entries"] if x["links"]]
+                if inner:
+                    x = dict(inner[0])
+                    # a book can be split over several entries (e.g. editions with and without images): keep every link
+                    x["links"] = [l for xi in inner for l in xi["links"]]
+                    x["image"] = next((xi["image"] for xi in inner if xi["image"]), "")
+                    e["links"] = x["links"]
+                    e["image"] = x["image"] or e["image"]
+                    e["author"] = x["author"] or e["author"]
+                    e["summary"] = x["summary"] or e["summary"]
+                    e["title"] = e["title"] or x["title"]
+            except (httpx.HTTPError, HTTPException, ValueError):
+                return
+    await asyncio.gather(*(one(e) for e in todo))
+    return entries
+
+
+async def opds_search(feed: dict, q: str, kind: str = "opds", limit: int = 12) -> list[dict]:
+    headers, auth = _opds_auth(feed)
+    root_url = feed["url"]
+    target = ""
+    if feed.get("search_url"):
+        su = feed["search_url"]
+        target = _fill_template(su, q) if _has_placeholder(su) else su + ("&" if "?" in su else "?") + "q=" + _quote(q, safe="")
+    else:
+        st, ct, body, final = await _src_fetch(root_url, headers, auth)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st))
+        d = parse_opds(body, ct, final)
+        s = d["search"]
+        if s.startswith("osd:"):
+            s = await _osd_template(s[4:], headers, auth)
+        if s:
+            target = _fill_template(s, q) if _has_placeholder(s) else s + ("&" if "?" in s else "?") + "q=" + _quote(q, safe="")
+        else:
+            words = [w for w in q.lower().split() if w]
+            hits = [e for e in d["entries"] if all(w in (e["title"] + " " + e["author"]).lower() for w in words)]
+            hits = await _resolve_details(hits, headers, auth)
+            return [_result_item(e, kind, feed["id"]) for e in hits[:limit] if e["title"]]
+    st, ct, body, final = await _src_fetch(target, headers, auth)
+    if st != 200:
+        raise HTTPException(502, _http_problem(st))
+    d = parse_opds(body, ct, final)
+    # skip catalog navigation rows (Authors / Subjects / Bookshelves lists) that aren't books
+    def _is_book_row(e):
+        if e["links"] or not e["detail"]:
+            return True
+        if re.search(r"/ebooks/\d+\.opds", e["detail"]):
+            return True
+        return not re.search(r"/(authors?|subjects?|bookshelves|categor(y|ies))/", e["detail"])
+    entries = [e for e in d["entries"] if e["title"] and _is_book_row(e)]
+    entries = await _resolve_details(entries, headers, auth)
+    return [_result_item(e, kind, feed["id"]) for e in entries[:limit]]
+
+
+# ---------------- custom providers
+def provider_search_url(p: dict, q: str) -> str:
+    base, sp = p["url"], (p.get("search_path") or "").strip()
+    enc = _quote(q, safe="")
+    if not sp:
+        if "{query}" in base:
+            return base.replace("{query}", enc)
+        return base + ("&" if "?" in base else "?") + "q=" + enc
+    if sp.startswith(("http://", "https://")):
+        u = sp
+    elif sp.startswith("?"):
+        u = base.split("?")[0] + sp
+    else:
+        u = base.rstrip("/") + "/" + sp.lstrip("/")
+    return u.replace("{query}", enc) if "{query}" in u else u + ("&" if "?" in u else "?") + "q=" + enc
+
+
+def _prov_items(doc) -> list:
+    if isinstance(doc, list):
+        return [x for x in doc if isinstance(x, dict)]
+    if isinstance(doc, dict):
+        for k in ("results", "books", "items", "data", "docs", "entries", "publications"):
+            v = doc.get(k)
+            if isinstance(v, list):
+                return [x for x in v if isinstance(x, dict)]
+            if isinstance(v, dict):
+                inner = _prov_items(v)
+                if inner:
+                    return inner
+    return []
+
+
+def _prov_link(x: dict, base: str) -> tuple[str, str]:
+    """Return (epub_or_file_url, page_url) from common JSON shapes."""
+    cands = []
+    for k in ("epub", "epub_url", "epubUrl", "download_url", "downloadUrl", "download"):
+        v = x.get(k)
+        if isinstance(v, str) and v:
+            cands.append((v, "epub" if "epub" in k else ""))
+    fm = x.get("formats")
+    if isinstance(fm, dict):
+        for t, v in fm.items():
+            if isinstance(v, str):
+                cands.append((v, t.lower()))
+    for l in _jlist(x.get("links")):
+        if isinstance(l, dict) and l.get("href"):
+            cands.append((l["href"], str(l.get("type") or "").lower() + " " + str(l.get("rel") or "")))
+        elif isinstance(l, str):
+            cands.append((l, ""))
+    file_url = ""
+    for v, t in cands:
+        if "epub" in t or v.lower().split("?")[0].endswith(".epub"):
+            file_url = v
+            break
+    if not file_url:
+        for v, t in cands:
+            if t and "html" not in t:
+                file_url = v
+                break
+    page = ""
+    for k in ("url", "link", "page", "href"):
+        v = x.get(k)
+        if isinstance(v, str) and v and v != file_url:
+            page = v
+            break
+    fix = lambda u: _urljoin(base, u) if u and not u.startswith(("http://", "https://")) else u
+    return fix(file_url), fix(page)
+
+
+async def provider_search(p: dict, q: str, limit: int = 12) -> dict:
+    url = provider_search_url(p, q)
+    st, ct, body, final = await _src_fetch(url, _prov_headers(p) | {"Accept": "application/json, */*;q=0.5"})
+    out = {"items": [], "open_url": "", "status_code": st}
+    if st != 200:
+        raise HTTPException(502, _http_problem(st, "provider"))
+    doc = None
+    if "json" in ct or body.lstrip()[:1] in (b"{", b"["):
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            doc = None
+    if doc is None and body.lstrip()[:1] == b"<" and b"<feed" in body[:2000]:
+        try:
+            d = parse_opds(body, ct, final)
+            entries = [e for e in d["entries"] if e["title"]]
+            entries = await _resolve_details(entries, _prov_headers(p), None)
+            out["items"] = [_result_item(e, "custom", p["id"]) for e in entries[:limit]]
+            return out
+        except (ValueError, _ET.ParseError):
+            pass
+    if isinstance(doc, dict) and isinstance(doc.get("publications"), list):
+        try:
+            d = _parse_opds2(body, final)
+            out["items"] = [_result_item(e, "custom", p["id"]) for e in d["entries"][:limit] if e["title"]]
+            return out
+        except ValueError:
+            pass
+    if doc is None:
+        if urlparse_http(final):
+            out["open_url"] = final
+        return out
+    for x in _prov_items(doc)[:limit]:
+        title = _jtitle(x.get("title") or x.get("name"))
+        if not title:
+            continue
+        author = _jnames(x.get("author") or x.get("authors") or x.get("author_name"))
+        file_url, page = _prov_link(x, final)
+        img_ = x.get("cover") or x.get("image") or x.get("cover_url") or ""
+        if isinstance(img_, dict):
+            img_ = img_.get("url") or ""
+        item = {"title": title, "author": author, "image": img_ if isinstance(img_, str) and img_.startswith(("http://", "https://")) else "",
+                "summary": "", "format": "", "download": "", "open_url": page if page.startswith(("http://", "https://")) else ""}
+        if file_url.startswith(("http://", "https://")):
+            is_epub = file_url.lower().split("?")[0].endswith(".epub") or "epub" in json.dumps(x.get("formats") or "").lower()
+            tok = _sign_link({"k": "custom", "s": p["id"], "u": file_url, "n": title, "x": ".epub" if is_epub else "", "t": int(time.time())})
+            item["download"] = "/api/sources/file?t=" + _quote(tok, safe="")
+            item["token"] = tok
+            item["format"] = "EPUB" if is_epub else "File"
+        out["items"].append(item)
+    return out
+
+
+def urlparse_http(u: str) -> bool:
+    return _urlparse(u).scheme in ("http", "https")
+
+
+def sources_enabled() -> bool:
+    return any(preset_on(p) for p in PRESET_IDS) or any(f.get("enabled", True) for f in _slist(SOURCES_OPDS_KEY)) \
+        or any(p.get("enabled", True) for p in _slist(SOURCES_CUSTOM_KEY))
+
+
+@app.get("/api/sources/search")
+async def sources_search(req: Request, q: str = ""):
+    current(req)
+    q = q.strip()
+    if not sources_enabled():
+        return {"enabled": False, "groups": []}
+    if not q:
+        return {"enabled": True, "groups": []}
+    jobs = []
+    for pr in PRESETS:
+        if preset_on(pr["id"]):
+            jobs.append(("preset", pr["id"], pr["name"], preset_search(pr["id"], q)))
+    for f in _slist(SOURCES_OPDS_KEY):
+        if f.get("enabled", True):
+            jobs.append(("opds", f["id"], f.get("name") or "OPDS feed", opds_search(f, q)))
+    for p in _slist(SOURCES_CUSTOM_KEY):
+        if p.get("enabled", True):
+            jobs.append(("custom", p["id"], p.get("name") or "Provider", provider_search(p, q)))
+    async def bounded(coro):
+        return await asyncio.wait_for(coro, SOURCE_SEARCH_BUDGET)
+    results = await asyncio.gather(*(bounded(j[3]) for j in jobs), return_exceptions=True)
+    groups = []
+    for (kind, sid, name, _), r in zip(jobs, results):
+        g = {"kind": kind, "id": sid, "name": name, "items": [], "open_url": "", "error": ""}
+        if isinstance(r, asyncio.TimeoutError):
+            g["error"] = f"{name} took longer than {SOURCE_SEARCH_BUDGET} seconds and was skipped."
+        elif isinstance(r, BaseException):
+            g["error"] = str(r.detail) if isinstance(r, HTTPException) and r.status_code == 400 else \
+                (_net_problem(r) if not isinstance(r, ValueError) else "That source didn't return a catalog Readhaus could read.")
+        elif isinstance(r, dict):
+            g["items"], g["open_url"] = r["items"], r.get("open_url", "")
+        else:
+            g["items"] = r
+        groups.append(g)
+    return {"enabled": True, "groups": groups, "kindleReady": bool(current(req)["kindle"] and get("smtp.host"))}
+
+
+async def _source_file(tok: str) -> tuple[bytes, str, str]:
+    p = _unsign_link(tok)
+    src = _source_for(p.get("k", ""), p.get("s", ""))
+    if not src:
+        raise HTTPException(404, "That book source is no longer available")
+    url = p.get("u", "")
+    if not urlparse_http(url):
+        raise HTTPException(400, "That download link isn't valid")
+    if p["k"] == "custom":
+        headers, auth = _prov_headers(src), None
+    elif p["k"] == "opds" or (p["k"] == "preset" and p.get("s") == "standard_ebooks"):
+        headers, auth = _opds_auth(src)
+    else:
+        headers, auth = {}, None
+    try:
+        st, ct, body, final = await _src_fetch(url, headers | {"Accept": "*/*"}, auth, limit=SOURCE_MAX_FILE)
+    except (httpx.HTTPError, HTTPException) as e:
+        raise HTTPException(502, _net_problem(e))
+    if st != 200:
+        raise HTTPException(502, _http_problem(st, "source"))
+    if "html" in ct and not body[:2] == b"PK":
+        raise HTTPException(502, "The source returned a web page instead of a book file.")
+    ext = p.get("x") or (".epub" if body[:2] == b"PK" else mimetypes.guess_extension(ct.split(";")[0]) or ".bin")
+    name = re.sub(r'[\\/:*?"<>|\r\n]+', " ", p.get("n") or "book").strip()[:120] or "book"
+    media = "application/epub+zip" if ext == ".epub" else (ct.split(";")[0] or "application/octet-stream")
+    return body, name + ext, media
+
+
+@app.get("/api/sources/file")
+async def sources_file(req: Request, t: str = ""):
+    current(req)
+    body, filename, media = await _source_file(t)
+    from urllib.parse import quote as _q
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f"attachment; filename=\"{filename.encode('ascii', 'ignore').decode() or 'book'}\"; filename*=UTF-8''{_q(filename)}"})
+
+
+@app.post("/api/sources/kindle")
+async def sources_kindle(req: Request):
+    u = current(req)
+    if not u["kindle"]:
+        raise HTTPException(400, "Add your Kindle email in Settings first")
+    b = await req.json()
+    body, filename, media = await _source_file(str(b.get("token") or ""))
+    if not filename.lower().endswith(".epub"):
+        raise HTTPException(400, "Only EPUB files can be sent to a Kindle from here. Use Get EPUB / Download instead.")
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / filename
+        p.write_bytes(body)
+        await asyncio.to_thread(send_mail, u["kindle"], p.stem, "Sent from Readhaus", p)
+    return {"message": f"Sent to {u['kindle']}"}
+
+
+# ---------------- admin: test a source
+def _draft_entry(kind: str, b: dict) -> dict:
+    """Build the entry to test: the values typed in the form, with saved secrets filled in when left blank."""
+    draft = b.get("entry") if isinstance(b.get("entry"), dict) else {}
+    sid = b.get("id") or draft.get("id")
+    saved = {}
+    if sid:
+        saved = next((x for x in _slist(SOURCES_OPDS_KEY if kind == "opds" else SOURCES_CUSTOM_KEY) if x.get("id") == sid), {})
+    e = dict(saved)
+    for k, v in draft.items():
+        if k in ("password", "token", "api_key") and (v is None or str(v).strip() == ""):
+            continue
+        e[k] = v
+    return e
+
+
+@app.post("/api/admin/sources/test")
+async def admin_sources_test(req: Request):
+    admin(req)
+    b = await req.json()
+    kind = str(b.get("kind") or "").strip()
+    if kind == "preset" or (kind in ("public_domain", "pd", "gutenberg") and b.get("preset")):
+        pid = str(b.get("preset") or b.get("id") or "")
+        return await preset_test(pid, b.get("entry") if isinstance(b.get("entry"), dict) else None)
+    if kind in ("public_domain", "pd", "gutenberg"):
+        return await preset_test("gutenberg")
+        feed = {"id": "pd", "url": PD_FEED, "search_url": PD_SEARCH}
+        try:
+            st, ct, body, final = await _src_fetch(PD_FEED)
+            if st != 200:
+                return {"ok": False, "message": _http_problem(st)}
+            d = parse_opds(body, ct, final)
+            hits = await opds_search(feed, "pride and prejudice", "pd", limit=5)
+            eps = sum(1 for h in hits if h["download"])
+            return {"ok": True, "title": d["title"] or PD_NAME, "entries_count": len(d["entries"]), "search_supported": True,
+                    "message": f"Connected to {PD_NAME}: {len(d['entries'])} books listed, search works, "
+                               f"and {eps} of {len(hits)} sample results have an EPUB."}
+        except (httpx.HTTPError, HTTPException, ValueError) as e:
+            return {"ok": False, "message": _net_problem(e) if not isinstance(e, ValueError) else f"{PD_NAME} didn't return an OPDS catalog."}
+    if kind == "opds":
+        f = _draft_entry("opds", b)
+        try:
+            url = _clean_url(f.get("url"), "Feed URL")
+        except HTTPException as e:
+            return {"ok": False, "message": str(e.detail)}
+        headers, auth = _opds_auth(f)
+        try:
+            st, ct, body, final = await _src_fetch(url, headers, auth)
+            if st != 200:
+                return {"ok": False, "status_code": st, "message": _http_problem(st)}
+            try:
+                d = parse_opds(body, ct, final)
+            except ValueError:
+                return {"ok": False, "status_code": st, "message": "That address answered, but it isn't an OPDS catalog (no Atom feed or OPDS JSON)."}
+            search_ok = bool(f.get("search_url") or d["search"])
+            fmt = "OPDS 2.0 JSON" if d["format"] == "opds2" else "OPDS 1.2"
+            n = len(d["entries"])
+            title = d["title"] or f.get("name") or "OPDS catalog"
+            return {"ok": True, "status_code": st, "title": title, "entries_count": n, "search_supported": search_ok,
+                    "message": f"Connected to “{title}” ({fmt}): {n} entr{'y' if n == 1 else 'ies'}"
+                               + (", search supported." if search_ok else ", no search link advertised (Readhaus will filter the catalog listing).")}
+        except (httpx.HTTPError, HTTPException) as e:
+            return {"ok": False, "message": _net_problem(e)}
+    if kind in ("custom", "provider"):
+        p = _draft_entry("custom", b)
+        try:
+            base = _clean_url(p.get("url"), "Provider URL")
+        except HTTPException as e:
+            return {"ok": False, "message": str(e.detail)}
+        p["url"] = base
+        target = provider_search_url(p, "test") if (p.get("search_path") or "{query}" in base) else base
+        try:
+            st, ct, body, final = await _src_fetch(target, _prov_headers(p) | {"Accept": "application/json, */*;q=0.5"})
+        except (httpx.HTTPError, HTTPException) as e:
+            return {"ok": False, "message": _net_problem(e)}
+        if st in (401, 403):
+            return {"ok": False, "status_code": st, "message": _http_problem(st, "provider")}
+        if st >= 500 or st == 404:
+            return {"ok": False, "status_code": st, "message": _http_problem(st, "provider")}
+        note = ""
+        if "json" in ct or body.lstrip()[:1] in (b"{", b"["):
+            try:
+                n = len(_prov_items(json.loads(body)))
+                note = f" It returned JSON with {n} result(s) for a test search." if target != base else f" It returned JSON with {n} item(s)."
+            except ValueError:
+                note = ""
+        elif "html" in ct:
+            note = " It returned a web page; readers will get a link to open its search."
+        return {"ok": True, "status_code": st, "message": f"Reached {p.get('name') or _urlparse(base).hostname} (HTTP {st}).{note}"}
+    raise HTTPException(400, "kind must be public_domain, opds or custom")
+
+
+
+# ---------------- Legal & open-access presets
+SOURCES_PRESETS_KEY = "sources.presets"
+SE_FEED = "https://standardebooks.org/feeds/opds"
+PRESETS = [
+    {"id": "gutenberg", "name": "Project Gutenberg", "site": "https://www.gutenberg.org/",
+     "desc": "Over 75,000 free public-domain e-books, with EPUB downloads. No account needed."},
+    {"id": "standard_ebooks", "name": "Standard Ebooks", "site": "https://standardebooks.org/",
+     "desc": "Carefully produced public-domain e-books. Its OPDS feed needs a free Standard Ebooks Patrons Circle email address as the username (leave the password empty)."},
+    {"id": "openlibrary", "name": "Internet Archive / Open Library", "site": "https://openlibrary.org/",
+     "desc": "Searches Open Library and offers EPUB downloads for books the Internet Archive makes fully available (public domain). Borrow-only books are linked, not downloaded."},
+    {"id": "doab", "name": "DOAB (Directory of Open Access Books)", "site": "https://www.doabooks.org/",
+     "desc": "Open-licensed scholarly books. Search works; DOAB's book pages block automated downloads, so results link to the book page on DOAB."},
+    {"id": "openstax", "name": "OpenStax", "site": "https://openstax.org/",
+     "desc": "Free, open-licensed textbooks from Rice University, with PDF downloads."},
+    {"id": "arxiv", "name": "arXiv", "site": "https://arxiv.org/",
+     "desc": "Open-access research papers in physics, math, computer science and other fields, with PDF downloads."},
+    {"id": "pmc", "name": "PubMed Central", "site": "https://pmc.ncbi.nlm.nih.gov/",
+     "desc": "Open-access biomedical research articles. Results link to the article on PubMed Central, where the PDF is available."},
+]
+PRESET_IDS = [p["id"] for p in PRESETS]
+
+
+def _presets_saved() -> dict:
+    try:
+        v = json.loads(_sget(SOURCES_PRESETS_KEY, "{}"))
+        v = v if isinstance(v, dict) else {}
+    except ValueError:
+        v = {}
+    # earlier builds stored the built-in public-domain toggle on its own
+    if "gutenberg" not in v and pd_enabled():
+        v["gutenberg"] = {"enabled": True}
+    return v
+
+
+def preset_cfg(pid: str) -> dict:
+    c = _presets_saved().get(pid)
+    return c if isinstance(c, dict) else {}
+
+
+def preset_on(pid: str) -> bool:
+    return _as_bool(preset_cfg(pid).get("enabled"), False)
+
+
+def _save_presets(b: dict):
+    if "presets" not in b and "standard_ebooks_enabled" not in b:
+        return
+    saved = _presets_saved()
+    if "standard_ebooks_enabled" in b and "presets" not in b:
+        saved["gutenberg"] = dict(saved.get("gutenberg") or {}) | {"enabled": _as_bool(b["standard_ebooks_enabled"], False)}
+    items = b.get("presets", [])
+    if isinstance(items, dict):
+        items = [dict(v or {}, id=k) for k, v in items.items()]
+    if not isinstance(items, list):
+        raise HTTPException(400, "presets must be a list")
+    for it in items:
+        if not isinstance(it, dict) or it.get("id") not in PRESET_IDS:
+            raise HTTPException(400, "Unknown book source preset")
+        pid = it["id"]
+        cur = dict(saved.get(pid) or {})
+        if "enabled" in it:
+            cur["enabled"] = _as_bool(it["enabled"], False)
+        if pid == "standard_ebooks":
+            if "username" in it:
+                cur["username"] = str(it.get("username") or "").strip()[:200]
+            cur["password"] = _merge_secret(it, cur, "password")
+        saved[pid] = cur
+    put(SOURCES_PRESETS_KEY, json.dumps(saved))
+    g = saved.get("gutenberg") or {}
+    put(SOURCES_PD_KEY, "true" if _as_bool(g.get("enabled"), False) else "false")
+
+
+def _presets_public() -> list[dict]:
+    out = []
+    for p in PRESETS:
+        c = preset_cfg(p["id"])
+        row = dict(p) | {"enabled": _as_bool(c.get("enabled"), False)}
+        if p["id"] == "standard_ebooks":
+            row |= {"username": c.get("username", ""), "has_password": bool(c.get("password")),
+                    "needs_login": not c.get("username")}
+        out.append(row)
+    return out
+
+
+def _se_feed() -> dict:
+    c = preset_cfg("standard_ebooks")
+    return {"id": "standard_ebooks", "url": SE_FEED, "username": c.get("username", ""), "password": c.get("password", "")}
+
+
+def _file_item(kind: str, sid: str, title: str, author: str, image: str, url: str, ext: str, open_url: str = "") -> dict:
+    item = {"title": title, "author": author, "image": image if image.startswith(("http://", "https://")) else "",
+            "summary": "", "format": "", "download": "", "open_url": open_url if open_url.startswith(("http://", "https://")) else ""}
+    if url:
+        tok = _sign_link({"k": kind, "s": sid, "u": url, "n": title, "x": ext, "t": int(time.time())})
+        item |= {"download": "/api/sources/file?t=" + _quote(tok, safe=""), "token": tok,
+                 "format": ext.lstrip(".").upper() or "File"}
+    return item
+
+
+def _atom_entries_basic(body: bytes, base: str) -> list[dict]:
+    root = _ET.fromstring(body)
+    out = []
+    for e in root:
+        if _ln(e.tag) != "entry":
+            continue
+        d = {"title": "", "authors": [], "links": [], "id": "", "summary": ""}
+        for ch in e:
+            n = _ln(ch.tag)
+            if n == "title":
+                d["title"] = _txt(ch)
+            elif n == "author":
+                for a in ch:
+                    if _ln(a.tag) == "name" and _txt(a):
+                        d["authors"].append(_txt(a))
+            elif n == "id":
+                d["id"] = _txt(ch)
+            elif n == "summary":
+                d["summary"] = _txt(ch)
+            elif n == "link" and ch.get("href"):
+                d["links"].append({"rel": ch.get("rel") or "", "type": (ch.get("type") or "").lower(),
+                                   "href": _urljoin(base, ch.get("href")), "title": ch.get("title") or ""})
+        out.append(d)
+    return out
+
+
+async def preset_search(pid: str, q: str, limit: int = 10) -> list[dict]:
+    enc = _quote(q, safe="")
+    if pid == "gutenberg":
+        items = await opds_search({"id": "pd", "url": PD_FEED, "search_url": PD_SEARCH}, q, "pd", limit=limit)
+        for it in items:
+            it.setdefault("open_url", "")
+        return items
+    if pid == "standard_ebooks":
+        f = _se_feed()
+        if not f["username"]:
+            raise HTTPException(400, "Add your Standard Ebooks Patrons Circle email address to use this source.")
+        return await opds_search(f, q, "preset", limit=limit)
+    if pid == "openlibrary":
+        url = ("https://openlibrary.org/search.json?limit=20&fields=key,title,author_name,ia,ebook_access,cover_i&q=" + enc)
+        st, ct, body, final = await _src_fetch(url)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "Open Library"))
+        docs = json.loads(body).get("docs") or []
+        pub = [d for d in docs if d.get("ebook_access") == "public" and d.get("ia")][:6]
+        rest = [d for d in docs if d not in pub]
+        sem = asyncio.Semaphore(3)
+
+        async def epub_for(d):
+            ids = d.get("ia") or []
+            async with sem:
+                for ia in ids[:3]:
+                    try:
+                        s2, _, b2, _ = await _src_fetch(f"https://archive.org/metadata/{_quote(ia)}", limit=4 * 1024 * 1024)
+                        if s2 != 200:
+                            continue
+                        m = json.loads(b2)
+                        if str((m.get("metadata") or {}).get("access-restricted-item", "")).lower() == "true":
+                            continue
+                        names = [f.get("name", "") for f in m.get("files") or [] if not f.get("private")]
+                        ep = next((n for n in names if n.lower().endswith(".epub")), "")
+                        if ep:
+                            return f"https://archive.org/download/{_quote(ia)}/{_quote(ep)}"
+                    except (httpx.HTTPError, HTTPException, ValueError):
+                        continue
+            return ""
+        links = await asyncio.gather(*(epub_for(d) for d in pub))
+        out = []
+        for d, ep in zip(pub, links):
+            cover = f"https://covers.openlibrary.org/b/id/{d['cover_i']}-M.jpg" if d.get("cover_i") else ""
+            page = "https://openlibrary.org" + d.get("key", "")
+            out.append(_file_item("preset", pid, d.get("title", ""), ", ".join((d.get("author_name") or [])[:2]), cover, ep, ".epub", page))
+        for d in rest:
+            if len(out) >= limit:
+                break
+            if not d.get("title"):
+                continue
+            cover = f"https://covers.openlibrary.org/b/id/{d['cover_i']}-M.jpg" if d.get("cover_i") else ""
+            it = _file_item("preset", pid, d["title"], ", ".join((d.get("author_name") or [])[:2]), cover, "", "",
+                            "https://openlibrary.org" + d.get("key", ""))
+            if d.get("ebook_access") == "borrowable":
+                it["note"] = "Borrow from the Internet Archive"
+            out.append(it)
+        return [o for o in out if o["title"]][:limit]
+    if pid == "doab":
+        url = "https://directory.doabooks.org/open-search/?format=atom&query=" + enc
+        st, ct, body, final = await _src_fetch(url)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "DOAB"))
+        out = []
+        for e in _atom_entries_basic(body, final):
+            if not e["title"] or e["title"] == "Untitled":
+                continue
+            page = next((l["href"] for l in e["links"] if l["rel"] in ("alternate", "")), "")
+            author = ", ".join(e["authors"][:2])
+            if not author and e["summary"].startswith(e["title"]):
+                tail = e["summary"][len(e["title"]):].strip()
+                cand = tail.split("  ")[0]
+                if cand and len(cand) < 80 and "," in cand:
+                    author = cand
+            out.append(_file_item("preset", pid, e["title"], author, "", "", "", page))
+            if len(out) >= limit:
+                break
+        return out
+    if pid == "openstax":
+        url = ("https://openstax.org/apps/cms/api/v2/pages/?type=books.Book&limit=200"
+               "&fields=title,slug,pdf_url,cover_url,authors,book_state")
+        st, ct, body, final = await _src_fetch(url)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "OpenStax"))
+        words = [w for w in q.lower().split() if w]
+        out = []
+        for b in json.loads(body).get("items") or []:
+            if b.get("book_state") != "live":
+                continue
+            authors = [((a.get("value") or {}).get("name") or "") for a in b.get("authors") or [] if isinstance(a, dict)]
+            hay = (b.get("title", "") + " " + " ".join(authors)).lower()
+            if not all(w in hay for w in words):
+                continue
+            page = (b.get("meta") or {}).get("html_url", "")
+            cover = b.get("cover_url") or ""
+            out.append(_file_item("preset", pid, b.get("title", ""), ", ".join(a for a in authors[:2] if a),
+                                  "" if cover.endswith(".svg") else cover, b.get("pdf_url") or "", ".pdf", page))
+            if len(out) >= limit:
+                break
+        return out
+    if pid == "arxiv":
+        terms = "+AND+".join("all:" + _quote(w, safe="") for w in q.split()[:6])
+        url = f"https://export.arxiv.org/api/query?max_results={limit}&search_query={terms}"
+        st, ct, body, final = await _src_fetch(url)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "arXiv"))
+        out = []
+        for e in _atom_entries_basic(body, final):
+            if not e["title"] or e["title"].lower() == "error":
+                continue
+            pdf = next((l["href"] for l in e["links"] if l["title"] == "pdf" or l["type"] == "application/pdf"), "")
+            page = next((l["href"] for l in e["links"] if l["rel"] == "alternate"), e["id"])
+            out.append(_file_item("preset", pid, e["title"], ", ".join(e["authors"][:3]), "", pdf, ".pdf", page))
+        return out
+    if pid == "pmc":
+        url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pmc&retmode=json&sort=relevance&retmax=" + str(limit) + "&term=" + enc
+        st, ct, body, final = await _src_fetch(url)
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "PubMed Central"))
+        ids = (json.loads(body).get("esearchresult") or {}).get("idlist") or []
+        if not ids:
+            return []
+        st, ct, body, final = await _src_fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&retmode=json&id=" + ",".join(ids))
+        if st != 200:
+            raise HTTPException(502, _http_problem(st, "PubMed Central"))
+        res = json.loads(body).get("result") or {}
+        out = []
+        for i in ids:
+            r = res.get(i) or {}
+            if not r.get("title"):
+                continue
+            pmcid = next((a.get("value") for a in r.get("articleids") or [] if a.get("idtype") in ("pmcid", "pmc")), f"PMC{i}")
+            authors = [a.get("name", "") for a in r.get("authors") or [] if a.get("name")]
+            journal = r.get("source") or ""
+            it = _file_item("preset", pid, r["title"].rstrip("."), ", ".join(authors[:3]), "", "", "",
+                            f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/")
+            it["note"] = journal
+            out.append(it)
+        return out
+    raise HTTPException(400, "Unknown book source preset")
+
+
+async def preset_test(pid: str, draft: dict | None = None) -> dict:
+    if pid not in PRESET_IDS:
+        raise HTTPException(400, "Unknown book source preset")
+    name = next(p["name"] for p in PRESETS if p["id"] == pid)
+    try:
+        if pid == "standard_ebooks":
+            f = _se_feed()
+            if draft:
+                if draft.get("username") is not None and str(draft.get("username")).strip():
+                    f["username"] = str(draft["username"]).strip()
+                if draft.get("password"):
+                    f["password"] = str(draft["password"])
+            if not f["username"]:
+                st, _, _, _ = await _src_fetch(SE_FEED)
+                return {"ok": False, "status_code": st, "title": name, "entries_count": 0, "search_supported": False,
+                        "message": "Standard Ebooks asks for a login (HTTP %d). Enter your Patrons Circle email address, save, and test again." % st}
+            headers, auth = _opds_auth(f)
+            st, ct, body, final = await _src_fetch(SE_FEED, headers, auth)
+            if st != 200:
+                return {"ok": False, "status_code": st, "message": "Standard Ebooks didn't accept that login (HTTP %d). Use your Patrons Circle email address as the username and leave the password empty." % st}
+            d = parse_opds(body, ct, final)
+            n = len(d["entries"])
+            return {"ok": True, "status_code": st, "title": d["title"] or name, "entries_count": n, "search_supported": bool(d["search"]),
+                    "message": f"Connected to Standard Ebooks: {n} entries in “{d['title'] or 'the catalog'}”."}
+        sample = {"gutenberg": "pride and prejudice", "openlibrary": "pride and prejudice", "doab": "climate",
+                  "openstax": "biology", "arxiv": "electron", "pmc": "asthma"}[pid]
+        if pid == "gutenberg":
+            st, ct, body, final = await _src_fetch(PD_FEED)
+            if st != 200:
+                return {"ok": False, "status_code": st, "message": _http_problem(st)}
+            d = parse_opds(body, ct, final)
+            hits = await preset_search(pid, sample, 5)
+            eps = sum(1 for h in hits if h.get("download"))
+            return {"ok": True, "title": PD_NAME, "entries_count": len(d["entries"]), "search_supported": True,
+                    "message": f"Connected to Project Gutenberg: search works, and {eps} of {len(hits)} sample results have an EPUB."}
+        hits = await preset_search(pid, sample, 6)
+        dl = sum(1 for h in hits if h.get("download"))
+        links = sum(1 for h in hits if h.get("open_url"))
+        if not hits:
+            return {"ok": False, "title": name, "entries_count": 0, "search_supported": True,
+                    "message": f"{name} answered, but a sample search for “{sample}” returned nothing."}
+        extra = f"{dl} with a download" if dl else f"{links} with a link to the source"
+        return {"ok": True, "title": name, "entries_count": len(hits), "search_supported": True,
+                "message": f"Connected to {name}: a sample search for “{sample}” found {len(hits)} results, {extra}."}
+    except (httpx.HTTPError, HTTPException, ValueError, _ET.ParseError) as e:
+        return {"ok": False, "message": _net_problem(e) if not isinstance(e, (ValueError, _ET.ParseError))
+                else f"{name} returned something Readhaus couldn't read."}
+
+
+# ---------------- import into the library ingest folder
+SOURCES_INGEST_KEY = "sources.ingest_dir"
+
+
+def ingest_dir() -> Path | None:
+    raw = _sget(SOURCES_INGEST_KEY, "") or os.environ.get("INGEST_DIR", "")
+    if raw.strip():
+        return Path(raw)
+    # Calibre-Web-Automated's ingest folder, when it is mounted into Readhaus at the usual path
+    auto = Path("/cwa-ingest")
+    return auto if auto.is_dir() else None
+
+
+def ingest_status() -> dict:
+    d = ingest_dir()
+    if not d:
+        return {"configured": False, "writable": False, "path": "",
+                "message": "No import folder is set. Add the folder Calibre-Web watches for new books."}
+    ok = d.is_dir() and os.access(d, os.W_OK)
+    return {"configured": True, "writable": ok, "path": str(d),
+            "message": "Imports are saved here, and Calibre-Web picks them up from this folder." if ok
+            else "That folder doesn't exist or isn't writable by Readhaus."}
+
+
+def _safe_filename(title: str) -> str:
+    name = re.sub(r"[\\/:*?\"<>|\r\n\t]+", " ", title or "book")
+    name = re.sub(r"\s+", " ", name).strip(" .")[:120]
+    return name or "book"
+
+
+@app.get("/api/sources/status")
+async def sources_status(req: Request):
+    u = current(req)
+    ing = ingest_status()
+    return {"enabled": sources_enabled(), "importReady": ing["configured"] and ing["writable"],
+            "kindleReady": bool(u["kindle"] and get("smtp.host"))}
+
+
+@app.post("/api/sources/import")
+async def sources_import(req: Request):
+    current(req)
+    b = await req.json()
+    ing = ingest_status()
+    if not ing["configured"]:
+        raise HTTPException(409, "Import isn't set up yet. An admin can set the import folder under Admin settings, Book sources.")
+    if not ing["writable"]:
+        raise HTTPException(503, "The import folder isn't available or isn't writable by Readhaus.")
+    body, filename, media = await _source_file(str(b.get("token") or ""))
+    if body[:4] == b"%PDF":
+        ext = ".pdf"
+    elif body[:2] == b"PK":
+        ext = ".epub"
+    else:
+        raise HTTPException(415, "That file isn't an EPUB or PDF, so it wasn't imported.")
+    folder = ingest_dir()
+    base = _safe_filename(filename.rsplit(".", 1)[0])
+    target = folder / (base + ext)
+    n = 2
+    while target.exists() and n < 100:
+        target = folder / f"{base} ({n}){ext}"
+        n += 1
+    tmp = folder / f".{target.name}.readhaus-part"
+    try:
+        tmp.write_bytes(body)
+        os.replace(tmp, target)
+    except OSError as e:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise HTTPException(500, f"Couldn't save the file to the import folder: {e.strerror or e}")
+    return {"message": f"Imported “{base}” ({ext[1:].upper()}). It will appear in the library once Calibre-Web has added it.",
+            "filename": target.name}
+
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
