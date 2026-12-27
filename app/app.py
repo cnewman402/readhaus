@@ -8,6 +8,8 @@ Ships no content and no download sources: you connect your own.
 """
 import asyncio, base64, json, re, tempfile, datetime as dt, hashlib, hmac, mimetypes, os, secrets, smtplib, sqlite3, ssl, time
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -2651,13 +2653,32 @@ async def download(req: Request, bid: int):
     return FileResponse(p, filename=p.name, media_type=mimetypes.guess_type(p.name)[0] or "application/octet-stream")
 
 
-def send_mail(to: str, subject: str, body: str, attachment: Path | None = None):
+BRAND_NAME = "Readhaus"
+BRAND_TAGLINE = "Your household's library, at home."
+
+
+def smtp_sender() -> str:
+    """Bare sender address (smtp.sender, falling back to smtp.user)."""
+    raw = (get("smtp.sender") or get("smtp.user") or "").strip()
+    return parseaddr(raw)[1] or raw
+
+
+def send_mail(to: str, subject: str, body: str, attachment: Path | None = None, html: str | None = None):
+    """Send mail through the server-wide SMTP settings.
+
+    body is the plain-text part. With html, the message is multipart/alternative (plain + HTML);
+    with an attachment it is multipart/mixed (plus the alternative part when html is given).
+    """
     host = get("smtp.host")
     if not host:
         raise HTTPException(503, "Email isn't set up yet. An admin can add SMTP details in Settings.")
+    sender = smtp_sender()
     m = EmailMessage()
-    m["From"], m["To"], m["Subject"] = get("smtp.sender") or get("smtp.user"), to, subject
+    m["From"] = formataddr((BRAND_NAME, sender)) if sender else BRAND_NAME
+    m["To"], m["Subject"] = to, subject
     m.set_content(body)
+    if html:
+        m.add_alternative(html, subtype="html")
     if attachment:
         maintype, subtype = {".epub": ("application", "epub+zip"), ".txt": ("text", "plain")}.get(
             attachment.suffix.lower(), ("application", "octet-stream"))
@@ -2673,9 +2694,80 @@ def send_mail(to: str, subject: str, body: str, attachment: Path | None = None):
         with s:
             if get("smtp.user"):
                 s.login(get("smtp.user"), get("smtp.password"))
-            s.send_message(m)
+            # Envelope MAIL FROM stays the bare address even though the From header has a display name.
+            s.send_message(m, from_addr=sender or None)
     except (smtplib.SMTPException, OSError) as e:
         raise HTTPException(502, f"Couldn't send email: {e}")
+
+
+def mail_timestamp() -> str:
+    try:
+        now = dt.datetime.now(ZoneInfo(os.environ.get("TZ") or "America/Chicago"))
+    except Exception:
+        now = dt.datetime.now().astimezone()
+    clock = now.strftime("%I:%M %p").lstrip("0")
+    return f"{now.strftime('%B')} {now.day}, {now.year} at {clock} {now.tzname() or ''}".rstrip()
+
+
+SERIF = "Georgia,'Iowan Old Style','Palatino Linotype',serif"
+SANS = "Arial,Helvetica,sans-serif"
+
+
+def branded_email_html(kicker: str, heading: str, paragraphs: list[str], details: list[tuple[str, str]]) -> str:
+    """Table-based, inline-CSS HTML email in Readhaus colors (navy header, Readhaus blue accents)."""
+    e = _html.escape
+    paras = "".join(
+        f'<p style="margin:0 0 14px;font-family:{SERIF};font-size:16px;line-height:1.6;color:#0F1B2D;">{p}</p>'
+        for p in paragraphs)
+    rows = "".join(
+        f'<tr><td style="padding:7px 14px 7px 0;font-family:{SANS};font-size:13px;color:#55657A;'
+        f'white-space:nowrap;vertical-align:top;">{e(k)}</td>'
+        f'<td style="padding:7px 0;font-family:Consolas,Menlo,monospace;font-size:13px;color:#0F1B2D;'
+        f'vertical-align:top;overflow-wrap:anywhere;">{e(v).replace('@', '@<wbr>')}</td></tr>' for k, v in details)
+    detail_block = ('<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" '
+                    'style="margin:8px 0 4px;background:#F5F8FC;border:1px solid #DCE4EE;border-radius:10px;">'
+                    '<tr><td style="padding:8px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0">'
+                    f'{rows}</table></td></tr></table>') if rows else ""
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>{e(heading)}</title></head>
+<body style="margin:0;padding:0;background:#F5F8FC;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#F5F8FC;">
+<tr><td align="center" style="padding:28px 12px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px;background:#FFFFFF;border:1px solid #DCE4EE;border-radius:14px;overflow:hidden;">
+  <tr><td style="background:#12233F;padding:22px 28px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="vertical-align:middle;padding-right:12px;">
+        <div style="width:36px;height:36px;border-radius:9px;background:#2456A6;text-align:center;line-height:36px;font-family:Georgia,serif;font-size:20px;color:#F5F8FC;">&#8962;</div>
+      </td>
+      <td style="vertical-align:middle;">
+        <div style="font-family:{SERIF};font-size:24px;font-weight:bold;color:#EEF3FA;letter-spacing:.2px;">readhaus</div>
+        <div style="font-family:{SANS};font-size:12px;color:#8EC1FF;margin-top:2px;">{e(BRAND_TAGLINE)}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="height:4px;background:#2456A6;font-size:0;line-height:0;">&nbsp;</td></tr>
+  <tr><td style="padding:28px 28px 22px;">
+    <div style="font-family:{SANS};font-size:12px;font-weight:bold;letter-spacing:1.2px;text-transform:uppercase;color:#2456A6;margin-bottom:8px;">{e(kicker)}</div>
+    <h1 style="margin:0 0 16px;font-family:{SERIF};font-size:24px;line-height:1.25;font-weight:normal;color:#0F1B2D;">{e(heading)}</h1>
+    {paras}
+    {detail_block}
+  </td></tr>
+  <tr><td style="padding:16px 28px 20px;border-top:1px solid #DCE4EE;">
+    <div style="font-family:{SANS};font-size:12px;line-height:1.5;color:#55657A;">Sent by {e(BRAND_NAME)} &middot; {e(BRAND_TAGLINE)}<br>This is an automatic message; there is no need to reply.</div>
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
+
+
+def branded_email_text(heading: str, paragraphs: list[str], details: list[tuple[str, str]]) -> str:
+    lines = [BRAND_NAME.upper(), BRAND_TAGLINE, "", heading, "=" * len(heading), ""]
+    for para in paragraphs:
+        lines += [_html.unescape(re.sub(r"<[^>]+>", "", para)), ""]
+    lines += [f"{k}: {v}" for k, v in details]
+    lines += ["", "--", f"Sent by {BRAND_NAME} · {BRAND_TAGLINE}"]
+    return "\n".join(lines) + "\n"
 
 
 @app.post("/api/books/{bid}/kindle")
@@ -2694,8 +2786,19 @@ async def kindle(req: Request, bid: int):
 
 
 _kindle_test_at: dict[int, float] = {}
-KINDLE_TEST_TEXT = ("This is a test from Readhaus.\n\n"
-                    "If this file arrived on your Kindle, Send to Kindle is set up and working.\n")
+def kindle_test_attachment(sender: str, to: str, stamp: str) -> str:
+    """Plain-text document that shows up on the Kindle, with a simple text banner."""
+    bar = "=" * 44
+    return "\n".join([
+        bar, f"{BRAND_NAME.upper():^44}", f"{BRAND_TAGLINE:^44}", bar, "",
+        "Send to Kindle test", "-" * 19, "",
+        "Success! If you're reading this on your Kindle, Send to Kindle",
+        f"is connected for this {BRAND_NAME} library.", "",
+        'Books you send from Readhaus with "Send to Kindle" will arrive',
+        "on this device the same way.", "",
+        f"Sent from:    {sender}", f"Sent to:      {to}", f"Sent:         {stamp}", "",
+        bar, "",
+    ])
 
 
 @app.post("/api/me/kindle-test")
@@ -2720,9 +2823,20 @@ async def kindle_test(req: Request):
     _kindle_test_at[u["id"]] = now
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "Readhaus-Kindle-Test.txt"
-        f.write_text(KINDLE_TEST_TEXT, encoding="utf-8")
+        sender, stamp = smtp_sender() or "(not set)", mail_timestamp()
+        f.write_text(kindle_test_attachment(sender, to, stamp), encoding="utf-8")
+        paras = ["This is a Send to Kindle test from your Readhaus library.",
+                 "The attached <strong>Readhaus-Kindle-Test.txt</strong> should appear on your Kindle in a few minutes. "
+                 "If it does, Send to Kindle is connected for this library.",
+                 f"If it doesn't arrive, make sure <strong>{_html.escape(sender)}</strong> is on your Amazon "
+                 "Approved Personal Document E-mail List."]
+        text_paras = [x.replace("<strong>", "").replace("</strong>", "") for x in paras]
+        details = [("Sender address", sender), ("Kindle address", to), ("Sent", stamp)]
         try:
-            await asyncio.to_thread(send_mail, to, "Readhaus Kindle test", "Sent from Readhaus", f)
+            await asyncio.to_thread(
+                send_mail, to, f"{BRAND_NAME} — Send to Kindle test",
+                branded_email_text("Send to Kindle test", text_paras, details), f,
+                branded_email_html("Send to Kindle", "Send to Kindle test", paras, details))
         except HTTPException:
             _kindle_test_at.pop(u["id"], None)
             raise
@@ -2858,7 +2972,15 @@ async def admin_test(req: Request, what: str):
             to = (await req.json()).get("to") or u["email"] or u["kindle"]
             if not to:
                 return {"ok": False, "message": "Enter an address to send the test to."}
-            await asyncio.to_thread(send_mail, to, "Readhaus test email", "Email from Readhaus is working.")
+            sender = smtp_sender() or "(not set)"
+            stamp = mail_timestamp()
+            paras = ["Good news: outgoing email from your Readhaus server is set up and working.",
+                     "Send to Kindle can now deliver books from your library to your household's Kindles."]
+            details = [("Sender address", sender), ("Sent to", to), ("Sent", stamp)]
+            await asyncio.to_thread(
+                send_mail, to, f"{BRAND_NAME} — Email delivery is working",
+                branded_email_text("Email delivery is working", paras, details), None,
+                branded_email_html("Email test", "Email delivery is working", paras, details))
             return {"ok": True, "message": f"Test email sent to {to}."}
         if what == "google":
             ok = bool(get("google.client_id") and get("google.client_secret") and get("google.allowed"))
