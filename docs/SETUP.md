@@ -179,6 +179,21 @@ defaults, and books set to audiobook. The card shows the last check and has a **
 |---|---|
 | **SABnzbd address + API key** | Readhaus also tells SABnzbd to **abort any download that contains audio files** (mp3, m4b…) before it downloads. API key: SABnzbd → Config → General |
 
+#### Shelfmark (optional)
+
+[Shelfmark](https://github.com/calibrain/shelfmark) is a second search engine for when Bindery picks the wrong copy or
+finds none. Turned on, it adds **Find other copies** to book pages and to the bottom of search results. Readhaus doesn't
+set up any sources: Shelfmark searches only what you connect in Shelfmark, such as your own Prowlarr.
+
+1. Run Shelfmark on the same Docker network as Readhaus (see the commented example in `docker-compose.example.yml`).
+   Its output folder should be the ingest folder your Calibre-Web watches.
+2. Set `SHELFMARK_API_KEY` on the Shelfmark container to a long random value (`openssl rand -hex 32`).
+3. In **Admin settings -> Downloads**, turn on **Shelfmark**, enter `http://shelfmark:8084` and the same key, and press **Test Shelfmark**.
+
+The key has admin rights in Shelfmark. Readhaus keeps it on the server and never sends it to readers' browsers.
+Keep Shelfmark itself off the public internet, and turn on sign-in there (`AUTH_METHOD`).
+If you use SABnzbd with Bindery too, give Shelfmark its own category so the two don't touch each other's downloads.
+
 ### 6.2 Book info (Hardcover, Open Library), recommended
 1. Press **Get a free token**. It opens hardcover.app.
 2. Sign in, or make a free account, then open **Settings → Hardcover API** and copy the token.
