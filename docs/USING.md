@@ -71,7 +71,7 @@ The main button changes as the book moves along:
 |---|---|---|
 | **Get book** | Not in the library yet | Tap it. Readhaus starts looking right away. |
 | **Downloading 42%** | Found and downloading | Wait a few minutes |
-| **Waiting for release** | Not out yet, or not available anywhere yet | Nothing to do. Readhaus keeps checking and downloads it when it can. |
+| **Waiting for release** | Not out yet, or not available anywhere yet | Nothing to do. Readhaus keeps checking and downloads it when it can. Changed your mind? Tap **Remove**. |
 | **Download file** | Ready | Download it, **Send to Kindle**, or **Read on a Kobo** |
 
 Most books are ready **within a few minutes** of tapping **Get book**.

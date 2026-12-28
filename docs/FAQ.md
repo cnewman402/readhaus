@@ -43,6 +43,10 @@ which formats it prefers.
 
 ## Installing & connecting
 
+**What's the easiest way to install everything?**
+The [Quick start](QUICKSTART.md): three commands start Readhaus, Bindery, Prowlarr and SABnzbd, already connected.
+Shelfmark is one optional extra command.
+
 **The first screen says "For safety, finish setup from your home network."**
 The first admin can only be created from a private (LAN) address, so nobody on the internet can claim a new
 install. Open Readhaus by its local IP (`http://192.168.x.x:8090`). To set up remotely, set `SETUP_TOKEN` in
@@ -95,6 +99,10 @@ its allowed hosts setting. Add Bindery's hostname to Prowlarr's allowed hosts, o
 **What does Follow do?**
 Following an author makes **new** books download automatically when they come out. It does not download their
 whole back catalog. Tap **Get book** on the older ones you want.
+
+**How do I take a book off "Waiting for release"?**
+Tap **Remove** under it in My Books, or open the book and tap **Remove from waiting list**. Readhaus stops looking for it.
+Nothing is deleted, and **Get book** asks for it again.
 
 **How do I remove a book?**
 Delete it in Bindery. Readhaus shows whatever is in Bindery's library.
@@ -281,7 +289,7 @@ secret, and don't commit your `.env` file to Git.
 ## Admin & maintenance
 
 **How do I update?**
-`docker compose pull && docker compose up -d`. Your users and settings are kept in `/data`.
+`docker compose pull && docker compose up -d`. If you built it from source, `git pull && docker compose up -d --build`. Your users and settings are kept in `/data`.
 
 **What should I back up?**
 The `readhaus-data` folder (the `/data` volume). Books are backed up with Bindery's library.

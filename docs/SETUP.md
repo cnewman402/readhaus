@@ -19,6 +19,9 @@ Plan on **about 20 minutes** if Bindery is already running.
 
 ---
 
+> **Starting from nothing?** The [Quick start](QUICKSTART.md) sets up everything at once with three commands.
+> This guide is for adding Readhaus to a Bindery and Prowlarr you already run.
+
 ## 1. What you need
 
 | | Needed? | What it's for |
@@ -89,7 +92,7 @@ Then copy Bindery's **API key** from **Settings → General → Security**. You'
 
 ### 4.1 Get the files
 ```bash
-git clone https://github.com/readhaus/readhaus.git
+git clone https://github.com/cnewman402/readhaus.git
 cd readhaus
 cp .env.example .env
 cp docker-compose.example.yml docker-compose.yml
@@ -321,7 +324,7 @@ Then send them **[Using Readhaus](USING.md)**. It covers Kindle and Kobo setup.
 
 | Task | How |
 |---|---|
-| **Update** | `docker compose pull && docker compose up -d` (or `docker compose build && docker compose up -d` if you build from source) |
+| **Update** | `docker compose pull && docker compose up -d` (if you build from source: `git pull && docker compose up -d --build`) |
 | **Back up** | Copy the `readhaus-data` folder (it's the `/data` volume): users, settings and the sign-in secret. The books are backed up with Bindery's library. |
 | **Move servers** | Copy `readhaus-data`, `.env` and `docker-compose.yml` to the new host and start it. |
 | **Reset an admin password** | Another admin can do it under **Users**. If you're the only admin, see the [FAQ](FAQ.md#i-forgot-the-only-admin-password). |
