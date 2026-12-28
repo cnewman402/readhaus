@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 HARDCOVER_TOKEN_URL = "https://hardcover.app/account/api"
@@ -65,6 +65,9 @@ SETTINGS = {
     "apple.details": ("APPLE_DETAILS", "true", False),
     "apple.country": ("APPLE_COUNTRY", "us", False),
     "apple.genres": ("APPLE_GENRES", "9032,9003,9020,9031,9008,9010,9015,9002", False),
+    "shelfmark.enabled": ("SHELFMARK_ENABLED", "false", False),   # optional: find other copies through Shelfmark
+    "shelfmark.url": ("SHELFMARK_URL", "", False),
+    "shelfmark.api_key": ("SHELFMARK_API_KEY", "", True),
     "sab.url": ("SABNZBD_URL", "", False),
     "sab.api_key": ("SABNZBD_API_KEY", "", True),
     "smtp.host": ("SMTP_HOST", "", False),
@@ -3014,6 +3017,12 @@ async def admin_test(req: Request, what: str):
             me_ = (d.get("me") or [{}])
             name = (me_[0] if isinstance(me_, list) else me_).get("username", "")
             return {"ok": bool(name), "message": f"Connected to Hardcover as {name}." if name else "Hardcover didn't accept the token."}
+        if what == "shelfmark":
+            srcs = await _sm("GET", "/api/release-sources")
+            on = [str(s.get("display_name") or s.get("name")) for s in srcs if isinstance(s, dict) and s.get("enabled")] \
+                if isinstance(srcs, list) else []
+            return {"ok": bool(on), "message": f"Connected to Shelfmark. Sources on: {', '.join(on)}." if on
+                    else "Connected to Shelfmark, but no sources are turned on there yet."}
         if what == "sab":
             async with httpx.AsyncClient(timeout=15) as c:
                 r = await c.get(get("sab.url").rstrip("/") + "/api", params={"mode": "version", "output": "json",
@@ -3177,6 +3186,155 @@ async def admin_delete_user(req: Request, uid: int):
 async def healthz():
     return {"ok": True}
 
+
+
+# ---------------------------------------------------------------- Shelfmark (optional second engine)
+# Shelfmark (github.com/calibrain/shelfmark) searches the release sources its admin set up there and saves
+# finished books to its own output folder. Readhaus lists what it finds and queues the copy a reader picks.
+# Its API key is an admin key and release data can hold indexer links, so both stay on the server: the
+# browser only ever gets a random token for each result.
+SM_TOKEN_TTL = 50 * 60        # Shelfmark itself forgets search results after an hour
+SM_SEARCH_TIMEOUT = 55        # stays under the usual 60 s reverse-proxy limit
+SM_LIMIT = 40
+_sm_found: dict[str, dict] = {}
+_sm_jobs: dict[str, dict] = {}
+_SM_AUDIO = re.compile(r"\b(audio ?books?|mp3|m4b|m4a|flac|aac|ogg|opus|unabridged|abridged)\b", re.I)
+_SM_FORMAT = re.compile(r"\b(epub|azw3|mobi|pdf|fb2|cbz|cbr|djvu)\b", re.I)
+_SM_STATES = {"queued": "queued", "resolving": "queued", "locating": "queued", "downloading": "downloading",
+              "complete": "ready", "error": "failed", "cancelled": "failed"}
+
+
+def shelfmark_on() -> bool:
+    return flag("shelfmark.enabled") and bool(get("shelfmark.url"))
+
+
+async def _sm(method: str, path: str, timeout: float = 15, **kw):
+    if not get("shelfmark.url"):
+        raise HTTPException(409, "Enter the Shelfmark address first.")
+    headers = {"X-Api-Key": get("shelfmark.api_key")} if get("shelfmark.api_key") else {}
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.request(method, get("shelfmark.url").rstrip("/") + path, headers=headers, **kw)
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Shelfmark took too long to answer. Try again in a minute.")
+    except (httpx.HTTPError, httpx.InvalidURL):
+        raise HTTPException(502, "Couldn't reach Shelfmark.")
+    if r.status_code in (401, 403):
+        raise HTTPException(502, "Shelfmark didn't accept the API key.")
+    try:
+        body = r.json()
+    except ValueError:
+        raise HTTPException(502, "Shelfmark sent an answer Readhaus couldn't read.")
+    if r.status_code >= 400:
+        print(f"shelfmark: {method} {path} answered HTTP {r.status_code}", flush=True)
+        raise HTTPException(502, "Shelfmark couldn't do that right now. Try again in a minute.")
+    return body
+
+
+def _sm_prune():
+    now = time.time()
+    for store, ttl in ((_sm_found, SM_TOKEN_TTL), (_sm_jobs, 86400)):
+        for k in [k for k, v in store.items() if now - v["t"] > ttl]:
+            del store[k]
+        while len(store) > 4000:
+            del store[next(iter(store))]
+
+
+def _sm_is_audio(r: dict) -> bool:
+    return r.get("content_type") == "audiobook" or bool(_SM_AUDIO.search(f"{r.get('title') or ''} {r.get('format') or ''}"))
+
+
+def _sm_rank(name: str, fmt: str, title: str, author: str) -> float:
+    """Higher = more likely to be the book that was asked for."""
+    words = lambda t: re.findall(r"[a-z0-9]+", t.lower().replace("'", "").replace("’", ""))
+    have, want, who = words(name), words(title), words(author)
+    score = 4.0 if f" {' '.join(want)} " in f" {' '.join(have)} " else 2.0 * len(set(want) & set(have)) / max(1, len(set(want)))
+    if who and who[-1] in have:
+        score += 3
+    score += {"EPUB": 2, "AZW3": 1, "MOBI": 1, "CBZ": -2, "CBR": -2}.get(fmt, 0)
+    if re.search(r"\b(comics?|graphic novel|manga|magazine)\b", name.replace(".", " "), re.I):
+        score -= 3
+    noise = {"epub", "mobi", "azw3", "pdf", "retail", "ebook", "the", "a", "an", "by"} | set(want) | set(who)
+    return score - 0.15 * min(12, sum(1 for w in have if w not in noise))
+
+
+@app.get("/api/shelfmark/status")
+async def shelfmark_status(req: Request):
+    current(req)
+    return {"enabled": shelfmark_on()}
+
+
+@app.get("/api/shelfmark/releases")
+async def shelfmark_releases(req: Request, title: str = "", author: str = ""):
+    u = current(req)
+    if not shelfmark_on():
+        raise HTTPException(409, "Shelfmark isn't turned on.")
+    title, author = title.strip()[:200], author.strip()[:200]
+    if len(title) < 2:
+        raise HTTPException(400, "Enter a title to look for.")
+    d = await _sm("GET", "/api/releases", SM_SEARCH_TIMEOUT, params={
+        "provider": "manual", "book_id": "readhaus", "title": title, "author": author, "content_type": "ebook"})
+    _sm_prune()
+    found, seen, hidden = [], set(), 0
+    for r in (d.get("releases") if isinstance(d, dict) else None) or []:
+        if not isinstance(r, dict) or not r.get("source") or not r.get("source_id"):
+            continue
+        if flag("library.ebook_only") and _sm_is_audio(r):
+            hidden += 1
+            continue
+        name = str(r.get("title") or title)
+        same = (name.lower(), str(r.get("size") or ""))
+        if same in seen:          # the same post listed by more than one indexer
+            continue
+        seen.add(same)
+        m = _SM_FORMAT.search(name)
+        fmt = str(r.get("format") or (m.group(1) if m else "")).upper()
+        found.append((_sm_rank(name, fmt, title, author), name, fmt, r))
+    found.sort(key=lambda f: -f[0])
+    items = []
+    for _, name, fmt, r in found[:SM_LIMIT]:
+        tok = secrets.token_urlsafe(18)
+        _sm_found[tok] = {"t": time.time(), "uid": u["id"], "release": r, "title": title if author else name, "author": author}
+        items.append({"token": tok, "title": name, "format": fmt, "size": str(r.get("size") or ""),
+                      "source": str(r.get("indexer") or r.get("source"))})
+    return {"items": items, "hiddenAudio": hidden}
+
+
+@app.post("/api/shelfmark/download")
+async def shelfmark_download(req: Request):
+    u = current(req)
+    if not shelfmark_on():
+        raise HTTPException(409, "Shelfmark isn't turned on.")
+    b = await req.json()
+    tok = str(b.get("token") or "") if isinstance(b, dict) else ""
+    _sm_prune()
+    f = _sm_found.get(tok)
+    if not f or f["uid"] != u["id"]:
+        raise HTTPException(410, "That result has expired. Search again.")
+    if tok not in _sm_jobs:
+        payload = f["release"] | {"title": f["title"], "content_type": "ebook"}
+        if f["author"]:
+            payload["author"] = f["author"]
+        await _sm("POST", "/api/releases/download", 30, json=payload)
+        _sm_jobs[tok] = {"t": time.time(), "uid": u["id"], "sid": str(f["release"]["source_id"])}
+    return {"message": f"Getting “{f['title']}”", "job": tok}
+
+
+@app.get("/api/shelfmark/job")
+async def shelfmark_job(req: Request, id: str = ""):
+    u = current(req)
+    j = _sm_jobs.get(id)
+    if not j or j["uid"] != u["id"]:
+        raise HTTPException(404, "That download isn't being tracked any more.")
+    d = await _sm("GET", "/api/status")
+    for state, tasks in (d.items() if isinstance(d, dict) else ()):
+        if isinstance(tasks, dict) and j["sid"] in tasks:
+            try:
+                pct = max(0, min(100, round(float(tasks[j["sid"]].get("progress") or 0))))
+            except (TypeError, ValueError):
+                pct = 0
+            return {"state": _SM_STATES.get(state, "queued"), "progress": pct}
+    return {"state": "unknown", "progress": 0}
 
 
 # ---------------------------------------------------------------- book sources (optional OPDS feeds & custom providers)
