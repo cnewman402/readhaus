@@ -2,11 +2,11 @@ FROM python:3.12-slim
 
 LABEL org.opencontainers.image.title="Readhaus" \
       org.opencontainers.image.description="Your household's library, at home. A friendly front end for Bindery." \
-      org.opencontainers.image.source="https://github.com/readhaus/readhaus"
+      org.opencontainers.image.source="https://github.com/cnewman402/readhaus"
 
 WORKDIR /app
 RUN pip install --no-cache-dir "fastapi==0.115.*" "uvicorn[standard]==0.32.*" "httpx==0.28.*" "itsdangerous==2.2.*"
-COPY app.py ./
+COPY app.py stack.py ./
 COPY static ./static
 
 ENV DATA_DIR=/data LIBRARY_DIR=/books

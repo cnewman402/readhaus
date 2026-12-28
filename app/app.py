@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 HARDCOVER_TOKEN_URL = "https://hardcover.app/account/api"
@@ -665,6 +665,14 @@ def img(url: str) -> str:
     return url if url.startswith("http") else "/img?" + str(httpx.QueryParams({"u": url}))
 
 
+def percent(v) -> int:
+    """Bindery sends a download's percentage as text ("42"), and leaves it empty until it knows."""
+    try:
+        return max(0, min(100, round(float(str(v or 0).strip().rstrip("%") or 0))))
+    except ValueError:
+        return 0
+
+
 def slim_book(b: dict, queue: dict) -> dict:
     q = queue.get(b["id"])
     ep = ebook_path(b) if b.get("status") == "imported" else None
@@ -682,7 +690,7 @@ def slim_book(b: dict, queue: dict) -> dict:
             "year": (b.get("releaseDate") or "")[:4], "image": img(b.get("imageUrl", "")),
             "author": a.get("authorName", ""), "authorSort": a.get("sortName") or a.get("authorName", ""),
             "authorId": b.get("authorId"), "state": state,
-            "progress": round(q.get("percentage") or 0) if q else 0,
+            "progress": percent(q.get("percentage")) if q else 0,
             "rating": round(b["averageRating"], 1) if b.get("averageRating") else None,
             "ratings": b.get("ratingsCount") or 0, "added": b.get("createdAt") or "",
             "format": ep.suffix.lstrip(".").upper() if ep else "", "asin": b.get("asin") or ""}
@@ -770,7 +778,7 @@ async def hc_safe(query: str) -> dict | None:
 
 # ---- Open Library (no key) ------------------------------------------------
 OL = "https://openlibrary.org"
-OL_HEADERS = {"User-Agent": f"Readhaus/{VERSION} (+https://github.com/readhaus/readhaus)"}
+OL_HEADERS = {"User-Agent": f"Readhaus/{VERSION} (+https://github.com/cnewman402/readhaus)"}
 _meta: dict = {}   # foreignId -> {title, author, ...} for books that came from Open Library or NYT
 
 
@@ -2297,15 +2305,15 @@ async def book_detail(req: Request, foreignId: str = "", id: int = 0):
                     cover = ""
             if cover:
                 out["image"] = cover
-            if flag("apple.details"):
-                desc = out.get("description") or ""
-                if len(desc) < 120 and row["description"]:
-                    out["description"] = _html.unescape(_re.sub(r"<br\s*/?>", "\n", row["description"]))
-                    out["description"] = _re.sub(r"<[^>]+>", "", out["description"]).strip()
-                if not out.get("rating") and row["rating"]:
-                    out["rating"], out["ratings"] = row["rating"], row["ratings"]
-                if not out.get("genres"):
-                    out["genres"] = json.loads(row["genres"] or "[]")[:4]
+        if row and flag("apple.details"):
+            desc = out.get("description") or ""
+            if len(desc) < 120 and row["description"]:
+                out["description"] = _html.unescape(_re.sub(r"<br\s*/?>", "\n", row["description"]))
+                out["description"] = _re.sub(r"<[^>]+>", "", out["description"]).strip()
+            if not out.get("rating") and row["rating"]:
+                out["rating"], out["ratings"] = row["rating"], row["ratings"]
+            if not out.get("genres"):
+                out["genres"] = json.loads(row["genres"] or "[]")[:4]
     return out
 
 
@@ -2403,6 +2411,22 @@ async def get_book(req: Request, bid: int):
     return {**await grab(bid), "bookId": bid}
 
 
+@app.delete("/api/books/{bid}/want")
+async def stop_waiting(req: Request, bid: int):
+    """Take a book off the waiting list. Nothing is deleted: Bindery just stops looking, and anyone can get it again."""
+    current(req)
+    if is_calibre_id(bid):
+        raise HTTPException(409, "That book is already in the library.")
+    b = await bx("GET", f"/book/{bid}")
+    state = slim_book(b, await queue_map())["state"]
+    if state in ("ready", "downloading"):
+        raise HTTPException(409, "That book is already in the library." if state == "ready" else "That book is already downloading.")
+    if b.get("monitored"):
+        await bx("PUT", f"/book/{bid}", json={"monitored": False})
+    _lib_idx["t"] = 0
+    return {"state": "get", "message": f"Removed “{b.get('title', 'that book')}” from the waiting list."}
+
+
 async def find_in_library(fid: str, title: str, author: str) -> int | None:
     """Bindery's id for a book that's already in the library (e.g. its author was added earlier)."""
     if not title:
@@ -2425,7 +2449,7 @@ async def get_by_foreign(req: Request):
     current(req)
     b = await req.json()
     bid = b.get("libraryId")
-    fid = b["foreignId"]
+    fid, author_id = b["foreignId"], ""
     if not bid and fid.startswith(("ol:", "nyt:", "apple:", "amazon:")):
         m = _meta.get(fid) or {}
         if fid.startswith("ol:") and not m.get("author"):
@@ -2437,6 +2461,9 @@ async def get_by_foreign(req: Request):
         if match:
             bid = match.get("libraryBookId")
             fid = match.get("foreignBookId")
+            who = match.get("author") or {}
+            b["title"], b["author"] = match.get("title") or b.get("title"), who.get("authorName") or b.get("author")
+            author_id = who.get("foreignAuthorId") or ""
         else:
             hcb = await hc_find(m.get("title", ""), m.get("authors") or [m.get("author", "")]) if m else None
             if not hcb:
@@ -2449,6 +2476,10 @@ async def get_by_foreign(req: Request):
         i = await ids()
         body = {"foreignBookId": fid, "monitored": True, "rootFolderId": i["root_folder_id"],
                 "qualityProfileId": i["quality_profile_id"], "metadataProfileId": i["metadata_profile_id"]}
+        if b.get("author"):     # lets Bindery file the book when its own lookup can't tell who wrote it
+            body["authorName"] = b["author"]
+        if author_id:
+            body["foreignAuthorId"] = author_id
         async with httpx.AsyncClient(base_url=f"{get('bindery.url').rstrip('/')}/api/v1", timeout=120,
                                      headers={"X-Api-Key": get("bindery.api_key")}) as c:
             resp = await c.post("/author/book", json=body)
