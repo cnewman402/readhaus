@@ -186,9 +186,12 @@ finds none. Turned on, it adds **Find other copies** to book pages and to the bo
 set up any sources: Shelfmark searches only what you connect in Shelfmark, such as your own Prowlarr.
 
 1. Run Shelfmark on the same Docker network as Readhaus (see the commented example in `docker-compose.example.yml`).
-   Its output folder should be the ingest folder your Calibre-Web watches.
+   Its output folder should be the ingest folder your Calibre-Web watches. Mount that Calibre library into Readhaus at
+   `/calibre-library` (read-only is fine), or the finished books won't show in My Books.
 2. Set `SHELFMARK_API_KEY` on the Shelfmark container to a long random value (`openssl rand -hex 32`).
 3. In **Admin settings -> Downloads**, turn on **Shelfmark**, enter `http://shelfmark:8084` and the same key, and press **Test Shelfmark**.
+
+![Shelfmark settings](guide/18-admin-shelfmark.png)
 
 The key has admin rights in Shelfmark. Readhaus keeps it on the server and never sends it to readers' browsers.
 Keep Shelfmark itself off the public internet, and turn on sign-in there (`AUTH_METHOD`).

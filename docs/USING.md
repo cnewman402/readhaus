@@ -80,6 +80,22 @@ The same buttons show on every shelf, so books already in the library say **Read
 **Waiting for release**) instead of **Get book**. While a book downloads, its card shows a progress bar that updates
 by itself, and you get a message the moment it's ready.
 
+### Find other copies
+
+Got nothing, or want a different version? Tap **Find other copies** on the book's page to see what else is out there.
+The likeliest matches are at the top.
+
+![Find other copies](guide/36-find-other-copies.png)
+
+1. Tap **Find other copies**. Looking can take up to a minute.
+2. Check the title and format. **EPUB** works on almost everything, including Kindle.
+3. Tap **Get this copy**. The button shows the progress, then **Added**.
+4. The book appears in **My Books** a few minutes later. If a copy doesn't work, try the next one.
+
+The same button is at the bottom of search results, for books the normal search doesn't know.
+
+> **Don't see it?** It's optional, so your admin may not have turned it on. It also doesn't show on books that are already **Ready**.
+
 ---
 
 ## Authors

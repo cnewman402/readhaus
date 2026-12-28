@@ -3,7 +3,7 @@
 Can't find your answer? See **[Setup](SETUP.md)** and **[Using Readhaus](USING.md)**, or open an issue on GitHub.
 
 **Jump to:** [The basics](#the-basics) · [Installing & connecting](#installing--connecting) ·
-[Getting books](#getting-books) · [Book info](#book-info-hardcover-open-library-nyt) · [Signing in](#signing-in) ·
+[Getting books](#getting-books) · [Shelfmark](#shelfmark-find-other-copies) · [Book info](#book-info-hardcover-open-library-nyt) · [Signing in](#signing-in) ·
 [Kindle, Kobo & devices](#kindle-kobo--devices) · [Security & privacy](#security--privacy) ·
 [Admin & maintenance](#admin--maintenance) · [Quick fixes table](#quick-fixes-table)
 
@@ -28,7 +28,8 @@ Bindery is built for the person who runs the server. Readhaus is for everyone el
 book, Send to Kindle, family sign-in, and nothing to configure.
 
 **Do I need Calibre or Calibre-Web?**
-No. Readhaus serves the files straight from Bindery's library folder.
+No. Readhaus serves the files straight from Bindery's library folder. The one exception is the optional
+[Shelfmark](#shelfmark-find-other-copies) add-on, which hands its books to Calibre-Web.
 
 **Does it do audiobooks, comics or magazines?**
 No. Readhaus is for e-books, and **E-books only** (Admin settings → Downloads) actively keeps audiobooks out.
@@ -99,11 +100,54 @@ whole back catalog. Tap **Get book** on the older ones you want.
 Delete it in Bindery. Readhaus shows whatever is in Bindery's library.
 
 **Can I request a book that Discover and search don't show?**
-Not yet. Search covers everything Hardcover (or Open Library) knows, which is almost every published book.
-Try the author's name or a shorter title.
+Yes, if your admin has turned on Shelfmark: scroll to the bottom of the search results and tap **Find other copies**.
+Before that, try the author's name or a shorter title. Search covers everything Hardcover (or Open Library) knows,
+which is almost every published book.
 
 **Can two people get the same book?**
 Yes, and it's only downloaded once. The library is shared by the household.
+
+---
+
+## Shelfmark (Find other copies)
+
+**What is it, and do I need it?**
+[Shelfmark](https://github.com/calibrain/shelfmark) is an optional second search engine you run next to Readhaus. It adds
+**Find other copies**, for when Bindery picks the wrong copy or finds none. It's **off by default**, and Readhaus works
+fine without it. Setup is in [Setup §6.1](SETUP.md#shelfmark-optional).
+
+**There's no Find other copies button.**
+
+| Check | Fix |
+|---|---|
+| Turned off | **Admin settings → Downloads → Shelfmark** → turn it on, **Save changes** |
+| Page was already open | Refresh it. Readhaus checks once per visit. |
+| The book is already **Ready** | The button only shows on books you don't have yet |
+
+**What do the Test Shelfmark messages mean?**
+
+| Message | Fix |
+|---|---|
+| Couldn't reach Shelfmark | In Docker, use the container name (`http://shelfmark:8084`), not `localhost`, and put both on the same network |
+| Didn't accept the API key | It must match `SHELFMARK_API_KEY` on the Shelfmark container. Recreate that container after changing it. |
+| No sources are turned on there yet | Connect a source in Shelfmark, such as your Prowlarr |
+
+**It says Shelfmark took too long.**
+Readhaus waits 55 seconds. A slow indexer is the usual cause. Try again, or run the same search in Prowlarr to find the slow one.
+
+**It says "That result has expired."**
+Results are good for 50 minutes, and restarting Readhaus clears them. Search again.
+
+**It says "Didn't work."**
+Shelfmark couldn't download that copy. Try another one. The reason is in Shelfmark's own download list.
+
+**It says "Added", but the book isn't in My Books.**
+Shelfmark hands finished books to Calibre-Web, which can take a few minutes. If it never shows up, check that Shelfmark's
+output folder is the ingest folder Calibre-Web watches, and that the Calibre library is mounted into Readhaus at
+`/calibre-library`.
+
+**Who can use it?**
+Everyone who can sign in to Readhaus. Audiobooks are hidden while **E-books only** is on.
 
 ---
 
@@ -271,6 +315,8 @@ Bindery and your books aren't affected.
 | Red **Bindery** warning | Address, network or API key | [Installing & connecting](#installing--connecting) |
 | Discover empty | Hardcover token missing/expired and backup off | **Book info** → paste token or turn on Open Library |
 | Stuck on **Waiting for release** | Bindery can't find a copy | Manual search in Bindery; check indexers and Prowlarr allowed hosts |
+| No **Find other copies** button | Shelfmark is off, or the page was already open | [Shelfmark](#shelfmark-find-other-copies) |
+| A Shelfmark book says **Added** but never appears | Wrong output folder, or no Calibre library mounted | [Shelfmark](#shelfmark-find-other-copies) |
 | **Download** fails on a Ready book | Library mounted at a different path | Mount at the same path Bindery uses |
 | Kindle gets nothing | Sender not on Amazon's approved list | Add it under Personal Document Settings |
 | Audiobooks keep downloading | E-books only is off, or SABnzbd isn't connected | Admin settings → Downloads → E-books only → **Check now** |
