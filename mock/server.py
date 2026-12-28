@@ -489,6 +489,10 @@ class H(BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {"detail": "Please sign in"})
         p = urlparse(self.path).path
+        if p.startswith("/api/books/") and p.endswith("/want"):
+            b = by_id(int(p.split("/")[3]))
+            b["state"] = "get"
+            return self.send(200, {"state": "get", "message": f"Removed “{b['title']}” from the waiting list."})
         if p.startswith("/api/admin/users/") and me["is_admin"]:
             uid = int(p.rsplit("/", 1)[1])
             if uid == me["id"]:
