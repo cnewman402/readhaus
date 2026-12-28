@@ -1,0 +1,145 @@
+# Readhaus: the whole stack, ready to run.
+#
+#   Start it:                       docker compose up -d
+#   Start it with Shelfmark:        docker compose --profile shelfmark up -d
+#   See your login and what's left: docker compose logs helper
+#
+# Everything is kept in the "data" folder next to this file. No other file is needed.
+# To change a port or the time zone, put lines like SABNZBD_PORT=8081 or TZ=America/Chicago in a file called .env
+#
+# Readhaus ships no content and no download sources. You connect accounts you already have,
+# and you're responsible for what you add to your library.
+
+name: readhaus
+
+services:
+  # Runs once, before the others: makes the folders, passwords and starter settings
+  setup:
+    image: ghcr.io/cnewman402/readhaus:latest
+    command: ["python", "stack.py", "init"]
+    user: "0:0"
+    environment: &ids
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data:/stack
+    healthcheck: {disable: true}
+    restart: "no"
+
+  # The website your household uses
+  readhaus:
+    image: ghcr.io/cnewman402/readhaus:latest
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/config/readhaus:/data
+      - ./data/books:/books:ro
+      - ./data/calibre-library:/calibre-library:ro
+      - ./data/calibre-import:/cwa-ingest
+    ports:
+      - "${READHAUS_PORT:-8090}:8090"
+    depends_on: &after_setup
+      setup: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  # Finds books and files them
+  bindery:
+    image: ghcr.io/vavallee/bindery:latest
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-UTC}
+      BINDERY_TELEMETRY_DISABLED: "true"
+    volumes:
+      - ./data/config/bindery:/config
+      - ./data/books:/books
+      - ./data/downloads:/downloads
+    ports:
+      - "${BINDERY_PORT:-8787}:8787"
+    depends_on: *after_setup
+    restart: unless-stopped
+
+  # Holds your indexers
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    environment: *ids
+    volumes:
+      - ./data/config/prowlarr:/config
+    ports:
+      - "${PROWLARR_PORT:-9696}:9696"
+    depends_on: *after_setup
+    restart: unless-stopped
+
+  # Downloads from your Usenet provider
+  sabnzbd:
+    image: lscr.io/linuxserver/sabnzbd:latest
+    environment: *ids
+    volumes:
+      - ./data/config/sabnzbd:/config
+      - ./data/downloads:/downloads
+    ports:
+      - "${SABNZBD_PORT:-8080}:8080"
+    depends_on: *after_setup
+    restart: unless-stopped
+
+  # Connects the apps to each other, and passes new indexers along
+  helper:
+    image: ghcr.io/cnewman402/readhaus:latest
+    command: ["python", "-u", "stack.py", "connect"]
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      READHAUS_PORT: ${READHAUS_PORT:-8090}
+      SABNZBD_PORT: ${SABNZBD_PORT:-8080}
+      PROWLARR_PORT: ${PROWLARR_PORT:-9696}
+      BINDERY_PORT: ${BINDERY_PORT:-8787}
+      CALIBRE_PORT: ${CALIBRE_PORT:-8083}
+      SHELFMARK_PORT: ${SHELFMARK_PORT:-8084}
+    volumes:
+      - ./data:/stack
+    healthcheck: {disable: true}
+    depends_on: *after_setup
+    restart: unless-stopped
+
+  # ---- Optional: "Find other copies". Only started with: docker compose --profile shelfmark up -d ----
+  shelfmark:
+    profiles: [shelfmark]
+    image: ghcr.io/calibrain/shelfmark-lite:latest
+    command: ["sh", "-c", "set -a; . /config/keys.env; set +a; exec /app/entrypoint.sh"]
+    environment:
+      <<: *ids
+      ONBOARDING: "false"
+      AUTH_METHOD: cwa            # same login as Calibre-Web
+      SEARCH_MODE: universal
+      METADATA_PROVIDER: openlibrary
+      OPENLIBRARY_ENABLED: "true"
+      PROWLARR_ENABLED: "true"
+      PROWLARR_URL: http://prowlarr:9696
+      PROWLARR_USENET_CLIENT: sabnzbd
+      SABNZBD_URL: http://sabnzbd:8080
+      SABNZBD_CATEGORY: shelfmark
+    volumes:
+      - ./data/config/shelfmark:/config
+      - ./data/config/calibre-web:/auth:ro
+      - ./data/calibre-import:/books
+      - ./data/downloads:/downloads
+    ports:
+      - "${SHELFMARK_PORT:-8084}:8084"
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      calibre-web: {condition: service_healthy}
+    restart: unless-stopped
+
+  # Files the books Shelfmark finds
+  calibre-web:
+    profiles: [shelfmark]
+    image: crocodilestick/calibre-web-automated:latest
+    environment: *ids
+    volumes:
+      - ./data/config/calibre-web:/config
+      - ./data/calibre-library:/calibre-library
+      - ./data/calibre-import:/cwa-book-ingest
+    ports:
+      - "${CALIBRE_PORT:-8083}:8083"
+    depends_on: *after_setup
+    restart: unless-stopped
