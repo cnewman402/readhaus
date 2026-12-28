@@ -47,6 +47,23 @@ services:
   #   restart: unless-stopped
   #   networks: [books]
 
+  # ---- Optional: Shelfmark, for "Find other copies" (Admin settings -> Downloads). Connect your own sources in it. ----
+  # shelfmark:
+  #   image: ghcr.io/calibrain/shelfmark-lite:latest
+  #   container_name: shelfmark
+  #   environment:
+  #     - PUID=1000
+  #     - PGID=1000
+  #     - SHELFMARK_API_KEY=${SHELFMARK_API_KEY}
+  #   volumes:
+  #     - ./shelfmark-config:/config
+  #     - /path/to/cwa-ingest:/books               # finished books go to Calibre-Web's ingest folder
+  #     - ${DOWNLOADS_HOST_PATH}:/downloads        # same path your download client uses
+  #   ports:
+  #     - "8084:8084"
+  #   restart: unless-stopped
+  #   networks: [books]
+
 networks:
   books:
     name: books

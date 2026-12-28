@@ -110,6 +110,7 @@ Every setting can be set in `.env` **or** in **Admin settings** (values saved in
 | Bindery folder / profiles | `BINDERY_ROOT_FOLDER_ID`, `BINDERY_QUALITY_PROFILE_ID`, `BINDERY_METADATA_PROFILE_ID` | *(detected)* | Leave blank to detect automatically |
 | E-books only | `EBOOK_ONLY` | `true` | Every 30 min, keeps Bindery from downloading audiobooks (indexer categories, defaults, reject words, per-book type) |
 | SABnzbd (optional) | `SABNZBD_URL`, `SABNZBD_API_KEY` | | With E-books only on, SABnzbd aborts any download that contains audio files |
+| Shelfmark (optional) | `SHELFMARK_ENABLED`, `SHELFMARK_URL`, `SHELFMARK_API_KEY` | `false` | Adds **Find other copies** to search and book pages, using the sources you set up in [Shelfmark](https://github.com/calibrain/shelfmark) |
 | Apple Books | `APPLE_CHARTS`, `APPLE_COVERS`, `APPLE_DETAILS`, `APPLE_COUNTRY`, `APPLE_GENRES` | `true`, `true`, `true`, `us`, 8 genres | Top 10 from Apple Books' Top Paid chart, publisher covers, and ratings/synopses when Hardcover has none. Free, no key |
 | Hardcover token | `HARDCOVER_TOKEN` | | https://hardcover.app/account/api |
 | Open Library fallback | `METADATA_FALLBACK` | `true` | Used when there's no Hardcover token or it expired |
