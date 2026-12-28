@@ -739,6 +739,10 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
 .src-off { opacity: .72; }
 .src-info { display: flex; gap: var(--s3); align-items: flex-start; }
 .bsrc { margin-top: var(--s7); }
+.bsrc-row.sm-row { grid-template-columns: minmax(0, 1fr) auto; }
+.sm-row .bsrc-title { overflow-wrap: anywhere; }
+.sm-results { margin-top: var(--s3); }
+.book-copies:not(:empty) { margin-top: var(--s4); }
 .bsrc-list { display: grid; gap: var(--s2); }
 .bsrc-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s4); align-items: center; padding: var(--s3);
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
@@ -754,6 +758,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
 .bsrc-group h3 { font-size: 0.95rem; font-family: var(--font-ui); font-weight: 650; margin-bottom: var(--s2); }
 @media (max-width: 640px) {
   .bsrc-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .bsrc-row.sm-row { grid-template-columns: minmax(0, 1fr); }
   .bsrc-cover { width: 40px; height: 58px; }
   .bsrc-acts { grid-column: 1 / -1; justify-content: flex-start; }
 }
@@ -1279,6 +1284,7 @@ async function viewSearch(q) {
       main().innerHTML = `<div class="page-head"><h1 class="page-title display">Results for “${esc(q)}”</h1></div>`
         + emptyState("No matches", "Try fewer words, or just the author's last name.");
       loadSourceResults(q, token);
+    loadShelfmarkSearch(q, token);
       return;
     }
     main().innerHTML = `<div class="page-head"><div><h1 class="page-title display">Results for “${esc(q)}”</h1>
@@ -1287,6 +1293,7 @@ async function viewSearch(q) {
       ${books.length ? `<section class="${authors.length ? "section" : ""}" aria-labelledby="sr-bk"><h2 class="section-title display" id="sr-bk" style="margin-bottom:16px">Books</h2><div class="grid">${books.map(card).join("")}</div></section>` : ""}`;
     startLive();
     loadSourceResults(q, token);
+    loadShelfmarkSearch(q, token);
   } catch (e) { if (token === S.token && e.status !== 401) main().innerHTML = errorState(e); }
 }
 let searchDebounce;
@@ -1698,6 +1705,7 @@ function openBook(k) {
         <p class="book-by">by ${b.author ? `<button class="linkish" data-action="author" data-key="${esc(k)}">${esc(b.author)}</button>` : "Unknown author"}</p>
         <div id="book-facts"><div class="facts" aria-hidden="true">${[1, 2, 3, 4].map(() => `<div><div class="sk" style="height:10px;width:50%"></div><div class="sk sk-line" style="width:70%"></div></div>`).join("")}</div></div>
         <div class="book-actions" id="book-actions"></div>
+        <div class="book-copies" id="book-copies"></div>
         <section class="synopsis" aria-labelledby="syn-h"><h3 class="display" id="syn-h">About this book</h3>
           <div id="book-syn">${[95, 100, 88, 92, 60].map((w) => `<div class="sk sk-line" style="width:${w}%;height:14px"></div>`).join("")}</div></section>
       </div></div>`;
@@ -1751,6 +1759,7 @@ function renderDetailActions() {
   const k = DETAIL.key, b = S.books.get(k), el = $("#book-actions");
   if (!b || !el) return;
   const ek = esc(k);
+  showDetailCopies();
   if (b.state === "ready") {
     el.innerHTML = `<a class="btn btn-primary" href="/api/books/${encodeURIComponent(b.id)}/download" download>${icon("down")}Download file</a>
       <button class="btn btn-quiet" data-action="kindle" data-key="${ek}">${icon("kindle")}Send to Kindle</button>
@@ -2059,6 +2068,12 @@ const ADM_RENDER = {
         ${testRow("bindery", "Test Bindery")}</div>
       <div class="fgroup"><h3>Where new books go</h3><p>Leave these on Automatic unless you have more than one library or profile in Bindery.</p>
         <div class="fgrid" id="bindery-ids">${binderySelects()}</div></div>
+      <div class="fgroup"><div class="pcard" role="group" aria-labelledby="${fid("shelfmark.enabled")}-l">${fToggle("shelfmark.enabled", "Shelfmark (optional)",
+          "Adds a “Find other copies” button to search and book pages, for when Bindery picks the wrong copy or finds none. Shelfmark uses the sources you set up in Shelfmark.")}
+        ${subFields("shelfmark.enabled", `<div class="fgrid" style="margin-top:var(--s4)">
+          ${fText("shelfmark.url", "Shelfmark address", { type: "url", inputmode: "url", placeholder: "http://shelfmark:8084" })}
+          ${fSecret("shelfmark.api_key", "Shelfmark API key", { help: "The SHELFMARK_API_KEY value set on the Shelfmark container." })}</div>
+          ${testRow("shelfmark", "Test Shelfmark")}`)}</div></div>
       <div class="fgroup"><div class="pcard" role="group" aria-labelledby="${fid("library.ebook_only")}-l">${fToggle("library.ebook_only", "E-books only",
           `Keeps audiobooks out. Every 30 minutes ${B} checks Bindery and undoes anything that would download audio: audiobook indexer categories (for example after a Prowlarr sync), audio-friendly defaults, and books set to audiobook.`)}
         ${subFields("library.ebook_only", `<div class="fgrid" style="margin-top:var(--s4)">
@@ -2267,6 +2282,7 @@ async function saveAdminForm({ quiet = false } = {}) {
   btn.setAttribute("aria-busy", "true"); btn.disabled = true;
   try {
     const r = await api("PUT", "/api/admin/settings", body);
+    S.smOn = undefined;
     const [settings, health, me, status] = await Promise.all([api("GET", "/api/admin/settings"), api("GET", "/api/admin/health"),
       api("GET", "/api/me"), api("GET", "/api/status").catch(() => S.status)]);
     S.adm.settings = settings; S.me = me; S.status = status;
@@ -2661,8 +2677,74 @@ async function sourceKindle(btn) {
   finally { btn.disabled = false; }
 }
 
+/* ---------- Shelfmark: find other copies ---------- */
+async function shelfmarkOn() {
+  if (S.smOn === undefined) { try { S.smOn = !!(await api("GET", "/api/shelfmark/status")).enabled; } catch { return false; } }
+  return S.smOn;
+}
+async function loadShelfmarkSearch(q, token) {
+  if (!(await shelfmarkOn()) || token !== S.token) return;
+  main().insertAdjacentHTML("beforeend", `<section class="bsrc" id="sm-search" aria-labelledby="sm-h"><div class="section-head"><div>
+      <h2 class="section-title display" id="sm-h">Can't find the right copy?</h2>
+      <p class="section-sub">Look for other copies of “${esc(q)}” through Shelfmark. This can take up to a minute.</p></div></div>
+      <button type="button" class="btn btn-quiet" data-sm-find data-title="${esc(q)}">${icon("search")}Find other copies</button>
+      <div class="sm-results" role="status"></div></section>`);
+}
+async function showDetailCopies() {
+  const k = DETAIL.key, el = $("#book-copies");
+  if (!el || !(await shelfmarkOn()) || DETAIL.key !== k || !el.isConnected) return;
+  const b = S.books.get(k);
+  if (!b || b.state === "ready") { if (!el.querySelector(".bsrc-row")) el.innerHTML = ""; return; }
+  if (el.childElementCount) return;
+  el.innerHTML = `<button type="button" class="btn btn-quiet btn-sm" data-sm-find data-title="${esc(b.title)}" data-author="${esc(b.author || "")}">${icon("search")}Find other copies</button>
+    <div class="sm-results" role="status"></div>`;
+}
+async function smFind(btn) {
+  const out = btn.parentElement.querySelector(".sm-results");
+  btn.disabled = true;
+  out.innerHTML = `<p class="help-text">Looking for copies. This can take up to a minute.</p><div class="sk" style="height:64px"></div>`;
+  try {
+    const r = await api("GET", "/api/shelfmark/releases?" + new URLSearchParams({ title: btn.dataset.title, author: btn.dataset.author || "" }));
+    out.innerHTML = r.items.length ? `<div class="bsrc-list">${r.items.map(smRow).join("")}</div>`
+      : `<p class="help-text">No other copies found${r.hiddenAudio ? " (only audiobooks, which are hidden)" : ""}.</p>`;
+  } catch (e) { out.innerHTML = e.status === 401 ? "" : `<p class="help-text">${esc(e.message)}</p>`; }
+  finally { btn.disabled = false; }
+}
+const smRow = (it) => `<article class="bsrc-row sm-row"><div><div class="bsrc-title">${esc(it.title)}</div>
+    <div class="bsrc-sub"><span class="bsrc-pill">${esc(it.source)}</span>${it.format ? `<span class="bsrc-fmt">${esc(it.format)}</span>` : ""}${it.size ? `<span>${esc(it.size)}</span>` : ""}</div></div>
+  <div class="bsrc-acts"><button type="button" class="btn btn-primary btn-sm" data-sm-get="${esc(it.token)}">${icon("plus")}Get this copy</button></div></article>`;
+async function smGet(btn) {
+  btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  try {
+    const r = await api("POST", "/api/shelfmark/download", { token: btn.dataset.smGet });
+    toast(r.message + ".");
+    smWatch(btn, r.job, 0);
+  } catch (e) { if (e.status !== 401) toast(e.message, "err"); btn.disabled = false; btn.removeAttribute("aria-busy"); }
+}
+async function smWatch(btn, job, misses) {
+  if (!btn.isConnected) return;
+  let r;
+  try { r = await api("GET", "/api/shelfmark/job?id=" + encodeURIComponent(job)); }
+  catch (e) { if (e.status === 401 || e.status === 404) return; r = { state: "unknown" }; }
+  if (!btn.isConnected) return;
+  if (r.state === "ready") {
+    btn.removeAttribute("aria-busy"); btn.innerHTML = `${icon("check")}Added`;
+    toast("Downloaded. It shows up in My Books once the library has added it."); return;
+  }
+  if (r.state === "failed") {
+    btn.removeAttribute("aria-busy"); btn.innerHTML = `${icon("alert")}Didn't work`;
+    toast("That copy didn't download. Try another one.", "err"); return;
+  }
+  misses = r.state === "unknown" ? misses + 1 : 0;
+  if (misses > 5) { btn.removeAttribute("aria-busy"); btn.textContent = "Sent to Shelfmark"; return; }
+  btn.textContent = r.state === "downloading" ? `Downloading ${r.progress}%` : "Starting…";
+  setTimeout(() => smWatch(btn, job, misses), 4000);
+}
+
 /* ---------- global click handling ---------- */
 document.addEventListener("click", (e) => {
+  const sm = e.target.closest("[data-sm-find],[data-sm-get]");
+  if (sm) { if (sm.dataset.smGet !== undefined) smGet(sm); else smFind(sm); return; }
   const sb = e.target.closest("[data-src-toggle],[data-src-test],[data-src-add],[data-src-remove],[data-src-save],[data-src-import],[data-src-kindle]");
   if (sb) {
     if (sb.dataset.srcToggle !== undefined) srcToggle(sb);
