@@ -129,9 +129,10 @@ SETTINGS_DEFAULT = {
     "apple.charts": "true", "apple.covers": "true", "apple.details": "true", "apple.country": "us",
     "apple.genres": "9032,9003,9020,9031,9008,9010,9015,9002",
     "library.ebook_only": "true", "sab.url": "http://sabnzbd:8080", "sab.api_key": "sab-demo-key",
+    "shelfmark.enabled": "false", "shelfmark.url": "", "shelfmark.api_key": "",
     "auth.plex": "true", "plex.server_url": "http://192.168.1.30:32400", "plex.allowed": "", "plex.client_id": "mock-plex-client",
 }
-SECRET = {"google.client_secret", "hardcover.token", "bindery.api_key", "smtp.password", "oidc.client_secret", "nyt.api_key", "sab.api_key"}
+SECRET = {"google.client_secret", "hardcover.token", "bindery.api_key", "smtp.password", "oidc.client_secret", "nyt.api_key", "sab.api_key", "shelfmark.api_key"}
 AUTH_METHODS = ("local", "emby", "jellyfin", "google", "oidc", "plex")
 USERS_DEFAULT = [
     {"id": 1, "username": "chris", "display_name": "Chris", "source": "local", "email": "", "is_admin": True,
@@ -395,6 +396,19 @@ class H(BaseHTTPRequestHandler):
             aus = [{"foreignId": a["foreignId"], "name": a["name"], "image": a["image"], "books": 12}
                    for a in authors_lib.values() if term in a["name"].lower()]
             return self.send(200, {"authors": aus, "books": bs})
+        if p == "/api/shelfmark/status":
+            return self.send(200, {"enabled": flag("shelfmark.enabled") and bool(STATE["settings"]["shelfmark.url"])})
+        if p == "/api/shelfmark/releases":
+            t, a = (q.get("title") or [""])[0], (q.get("author") or [""])[0]
+            name = f"{a} - {t}" if a else t
+            return self.send(200, {"hiddenAudio": 0, "items": [
+                {"token": f"demo-{i}", "title": name + x, "format": f, "size": z, "source": src} for i, (x, f, z, src) in enumerate(
+                    [(" (retail) (epub)", "EPUB", "1.8 MB", "Indexer One"), (" (epub)", "EPUB", "2.4 MB", "Indexer Two"),
+                     (" (azw3)", "AZW3", "3.1 MB", "Indexer One")])]})
+        if p == "/api/shelfmark/job":   # moves along on every check, like /api/live
+            STATE["sm"] = STATE.get("sm", 0) + 1
+            return self.send(200, {"state": "ready", "progress": 100} if STATE["sm"] % 3 == 0
+                             else {"state": "downloading", "progress": 45})
         if p == "/api/library":
             mine = [lib_item(b) for b in ALL if b["id"] and b["state"] != "get"]
             mine.sort(key=lambda x: ({"downloading": 0, "looking": 1, "ready": 2}[x["state"]], -x["id"]))
@@ -539,6 +553,10 @@ class H(BaseHTTPRequestHandler):
                     ok = bool(s["nyt.api_key"])
                     return self.send(200, {"ok": ok, "message": "Connected to the NYT Books API: 2 Best Sellers lists this week." if ok
                                            else "Paste your NYT API key first."})
+                if what == "shelfmark":
+                    ok = bool(s["shelfmark.url"] and s["shelfmark.api_key"])
+                    return self.send(200, {"ok": ok, "message": "Connected to Shelfmark. Sources on: Prowlarr." if ok
+                                           else "Shelfmark didn't accept the API key."})
                 if what == "jellyfin":
                     ok = bool(s["jellyfin.url"])
                     return self.send(200, {"ok": ok, "message": "Found Jellyfin server Basement (version 10.10.3)." if ok
@@ -578,6 +596,8 @@ class H(BaseHTTPRequestHandler):
                                        "source": "local", "email": "", "is_admin": bool(d.get("admin")),
                                        "created_at": "2026-12-11 10:00:00", "kindle": ""})
                 return self.send(200, {"message": f"Added {name}"})
+        if p == "/api/shelfmark/download":
+            return self.send(200, {"message": "Getting your copy", "job": d.get("token")})
         if p == "/api/authors":
             a = author_by_fid(d.get("foreignId"))
             return self.send(200, {"id": a["id"] if a else 200})
