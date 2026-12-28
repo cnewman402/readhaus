@@ -739,6 +739,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; 
 .src-off { opacity: .72; }
 .src-info { display: flex; gap: var(--s3); align-items: flex-start; }
 .bsrc { margin-top: var(--s7); }
+.unwant { margin-top: 4px; color: var(--ink-muted); }
 .bsrc-row.sm-row { grid-template-columns: minmax(0, 1fr) auto; }
 .sm-row .bsrc-title { overflow-wrap: anywhere; }
 .sm-results { margin-top: var(--s3); }
@@ -1007,7 +1008,8 @@ function cardAction(b, k) {
   switch (b.state) {
     case "ready": return `<button class="btn btn-primary btn-sm btn-block" data-action="read-menu" data-key="${esc(k)}" aria-haspopup="menu" aria-expanded="false" aria-label="Read or send ${t}">Read${icon("chev")}</button>`;
     case "downloading": return `<div class="status-pill downloading">${icon("down")}Downloading ${clampPct(b.progress)}%</div>`;
-    case "looking": return `<div class="status-pill looking">${icon("clock")}Waiting for release</div>`;
+    case "looking": return `<div class="status-pill looking">${icon("clock")}Waiting for release</div>${b.id
+      ? `<button class="btn btn-ghost btn-sm btn-block unwant" data-action="unwant" data-key="${esc(k)}" aria-label="Remove ${t} from the waiting list">${icon("x")}Remove</button>` : ""}`;
     default: return `<button class="btn btn-quiet btn-sm btn-block" data-action="get" data-key="${esc(k)}" aria-label="Get ${t}">${icon("plus")}Get book</button>`;
   }
 }
@@ -1574,6 +1576,26 @@ function renderAuthor(a, books, isPoll) {
 }
 
 /* ---------- getting books ---------- */
+async function unwantBook(k, btn) {
+  const b = S.books.get(k);
+  if (!b || !b.id) return;
+  btn.setAttribute("aria-busy", "true"); btn.disabled = true;
+  try {
+    const r = await api("DELETE", `/api/books/${encodeURIComponent(b.id)}/want`);
+    b.state = "get";
+    toast(r.message || "Removed.");
+    refreshCards(k);
+    if (DETAIL.key === k) renderDetailActions();
+    if (S.view === "books") {
+      S.libList = S.libList.filter((x) => keyOf(x) !== k);
+      S.booksSig = S.libList.map((x) => keyOf(x) + x.state).join("|");
+      renderBooksPage();
+    }
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, "err");
+    btn.disabled = false; btn.removeAttribute("aria-busy");
+  }
+}
 async function getBook(k, btn) {
   const b = S.books.get(k);
   if (!b) return;
@@ -1770,7 +1792,8 @@ function renderDetailActions() {
     el.innerHTML = `<div class="dl-block"><div class="dl-row"><span>Downloading</span><span>${p}%</span></div>${progressBar(b)}
       <p class="hint" style="margin-top:10px">You can close this. It keeps downloading and will appear in My Books when it's ready.</p></div>`;
   } else if (b.state === "looking") {
-    el.innerHTML = `<div class="notice warn">${icon("clock")}<span><strong>Waiting for release.</strong> This book isn't available yet. We check automatically and download it as soon as it is.</span></div>`;
+    el.innerHTML = `<div class="notice warn">${icon("clock")}<span><strong>Waiting for release.</strong> This book isn't available yet. We check automatically and download it as soon as it is.</span></div>
+      ${b.id ? `<button class="btn btn-quiet btn-sm" data-action="unwant" data-key="${ek}">${icon("x")}Remove from waiting list</button>` : ""}`;
   } else {
     el.innerHTML = `<button class="btn btn-primary" style="min-height:44px;padding:0 22px" data-action="get" data-key="${ek}">${icon("plus")}Get this book</button>
       <p class="hint">Adds it to your household's library. Most books are ready within a few minutes.</p>`;
@@ -2768,6 +2791,7 @@ document.addEventListener("click", (e) => {
   switch (a) {
     case "open": e.preventDefault(); openBook(k); break;
     case "get": getBook(k, t); break;
+    case "unwant": unwantBook(k, t); break;
     case "read-menu": readMenu(t, k); break;
     case "kindle": closeMenu(); sendToKindle(k); break;
     case "kobo": openKobo(k); break;
