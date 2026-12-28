@@ -19,6 +19,7 @@ Prowlarr indexers and download client.
 
 | Guide | For |
 |---|---|
+| **[Quick start](docs/QUICKSTART.md)** | **Start here.** Everything at once with three commands, no Docker knowledge needed |
 | **[Setup guide](docs/SETUP.md)** | Installing Readhaus, connecting Bindery, sign-in methods, email, going public |
 | **[Using Readhaus](docs/USING.md)** | Your household: Discover, getting books, Kindle and Kobo |
 | **[FAQ & troubleshooting](docs/FAQ.md)** | Answers to common questions and a quick-fixes table |
@@ -57,6 +58,21 @@ Prowlarr indexers and download client.
 
 More in the **[Setup guide](docs/SETUP.md)** and **[Using Readhaus](docs/USING.md)**.
 
+## Quick start: everything at once
+
+Starts Readhaus **and** the apps behind it (Bindery, Prowlarr, SABnzbd), already connected to each other:
+
+```bash
+mkdir readhaus && cd readhaus
+curl -fsSLO https://raw.githubusercontent.com/cnewman402/readhaus/main/stack/docker-compose.yml
+docker compose up -d
+```
+
+**Wait about a minute**, then run `docker compose logs --no-log-prefix helper` for your login and a short checklist: create your
+account, add your Usenet provider, add an indexer. **[Step-by-step guide](docs/QUICKSTART.md)**, including Windows and the optional Shelfmark.
+
+Already run Bindery and Prowlarr? Keep reading to add only Readhaus.
+
 ## What you need
 
 | Requirement | Why | Notes |
@@ -75,7 +91,7 @@ More in the **[Setup guide](docs/SETUP.md)** and **[Using Readhaus](docs/USING.m
 
 Calibre / Calibre-Web are **not** required.
 
-## 5-minute setup
+## Add Readhaus to apps you already run
 
 The short version. The **[Setup guide](docs/SETUP.md)** has every step with screenshots.
 
@@ -184,7 +200,11 @@ Open the Kobo's web browser (More -> Beta features -> Web browser), sign in to R
 
 ## Updating
 ```bash
-git pull && docker compose up -d --build
+docker compose pull
+```
+**Wait** for it to finish, then:
+```bash
+docker compose up -d
 ```
 
 ## Security notes
@@ -196,12 +216,7 @@ git pull && docker compose up -d --build
 ```bash
 docker build -t readhaus ./app
 ```
-Publishing your own image to GitHub Container Registry:
-```bash
-echo $GITHUB_TOKEN | docker login ghcr.io -u <you> --password-stdin
-docker build -t ghcr.io/<you>/readhaus:0.2.0 -t ghcr.io/<you>/readhaus:latest ./app
-docker push ghcr.io/<you>/readhaus --all-tags
-```
+Every change to `app/` on `main` is built and published to `ghcr.io/cnewman402/readhaus` by GitHub Actions.
 
 ## Credits
 - [Bindery](https://github.com/vavallee/bindery) - book automation engine (MIT)

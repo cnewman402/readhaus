@@ -8,8 +8,8 @@
 
 services:
   readhaus:
-    build: ./app                              # builds from this repo (no prebuilt image yet)
-    image: readhaus:local
+    image: ghcr.io/cnewman402/readhaus:latest
+    # build: ./app                            # or build it yourself from this repo
     container_name: readhaus
     env_file: .env
     environment:
